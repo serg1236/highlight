@@ -70,6 +70,23 @@ highlight:
     eager-count: 8
     # A character needs at least this many scenes to be generated eagerly.
     min-scenes: 2
+  comic:
+    # Writes the panel-by-panel script; refused requests fall back to another model on the server.
+    script-model: ${ANTHROPIC_COMIC_MODEL:claude-sonnet-5-5}
+    script-effort: medium
+    # Effort of the extraction model when it picks the scene for a prompt.
+    selection-effort: medium
+    # USD per 1M tokens of the script model. Keep in sync with script-model.
+    script-pricing:
+      input: 2.00
+      output: 10.00
+      long-context-threshold: 1000000
+      long-context-input: 2.00
+      long-context-output: 10.00
+    # Characters of book text sent before and after the scene, so a cut-off conversation stays readable.
+    context-chars: 1500
+    # Comics generated at once; their image calls share image.parallelism.
+    concurrent-comics: 2
   storage:
     # Images are stored under <root>/book<id>/.
     root: ${STORAGE_ROOT:./data}

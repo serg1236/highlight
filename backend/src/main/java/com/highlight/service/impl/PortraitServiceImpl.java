@@ -23,6 +23,7 @@ import org.springframework.stereotype.Service;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 
 /**
@@ -71,6 +72,12 @@ public class PortraitServiceImpl implements PortraitService {
 
 	private final Executor portraitExecutor;
 
+	/**
+	 * Completes when the portrait's job has finished, whatever its outcome. Registered when a portrait is reserved
+	 * and removed when its job ends.
+	 */
+	private final Map<Long, CompletableFuture<Void>> inFlight = new ConcurrentHashMap<>();
+
 	public PortraitServiceImpl(CharacterPortraitRepository portraitRepository, ImageStyleRepository styleRepository,
 							   BookRepository bookRepository, BookCharacterRepository characterRepository,
 							   BookSettingRepository settingRepository, PortraitSubjectLoader subjectLoader,
@@ -105,7 +112,7 @@ public class PortraitServiceImpl implements PortraitService {
 			log.info("Eager portraits started: bookId={}, characters={}", bookId, subjects.size());
 			var ids = subjects.stream().map(subject -> reserveBase(subject).getId()).toList();
 			CompletableFuture.allOf(ids.stream()
-					.map(id -> CompletableFuture.runAsync(() -> runJob(id), portraitExecutor))
+					.map(id -> submit(List.of(id)))
 					.toArray(CompletableFuture[]::new)).join();
 			finishBook(bookId, ids);
 		} catch (RuntimeException e) {
@@ -143,6 +150,13 @@ public class PortraitServiceImpl implements PortraitService {
 			return new PortraitRequestResult(toDto(base), true);
 		}
 		return new PortraitRequestResult(toDto(queueLook(subject, slot)), true);
+	}
+
+	@Override
+	public CompletableFuture<PortraitDto> ensurePortrait(Long characterId, int offset) {
+		var subject = subjectLoader.load(characterId);
+		requireAccepting(subject.bookId());
+		return ensureSlot(subject, slotOf(subject, offset), true);
 	}
 
 	@Override
@@ -207,6 +221,43 @@ public class PortraitServiceImpl implements PortraitService {
 		return changePoint <= subject.baseOffset() ? BASE_OFFSET : changePoint;
 	}
 
+	/**
+	 * Waits for an in-progress base before queueing a look, then checks the slot again once; a base that failed
+	 * meanwhile is reserved again by {@link #queueLook}.
+	 */
+	private CompletableFuture<PortraitDto> ensureSlot(PortraitSubject subject, int slot, boolean mayWaitForBase) {
+		var characterId = subject.characterId();
+		var ready = latestReady(characterId, slot);
+		if (ready.isPresent()) {
+			return CompletableFuture.completedFuture(toDto(ready.get()));
+		}
+		var running = newest(characterId, slot).filter(PortraitServiceImpl::inProgress);
+		if (running.isPresent()) {
+			return completion(running.get().getId());
+		}
+		if (slot == BASE_OFFSET) {
+			var base = reserveBase(subject);
+			submit(List.of(base.getId()));
+			return completion(base.getId());
+		}
+		var runningBase = newest(characterId, BASE_OFFSET).filter(PortraitServiceImpl::inProgress);
+		if (runningBase.isPresent() && mayWaitForBase) {
+			return completion(runningBase.get().getId())
+					.thenCompose(base -> ensureSlot(subject, slot, false));
+		}
+		return completion(queueLook(subject, slot).getId());
+	}
+
+	/**
+	 * The portrait as stored once its job has finished; at once when no job of it is running.
+	 */
+	private CompletableFuture<PortraitDto> completion(Long portraitId) {
+		var job = inFlight.getOrDefault(portraitId, CompletableFuture.completedFuture(null));
+		return job.thenApply(ignored -> portraitRepository.findById(portraitId)
+				.map(PortraitServiceImpl::toDto)
+				.orElseThrow(() -> new ResourceNotFoundException("Portrait " + portraitId + " not found")));
+	}
+
 	private CharacterPortrait queueLook(PortraitSubject subject, int slot) {
 		var characterId = subject.characterId();
 		var jobs = new ArrayList<Long>();
@@ -248,19 +299,32 @@ public class PortraitServiceImpl implements PortraitService {
 	private synchronized CharacterPortrait reserve(CharacterPortrait.CharacterPortraitBuilder builder,
 												   Long characterId, int storyOffset) {
 		var version = newest(characterId, storyOffset).map(newest -> newest.getVersion() + 1).orElse(1);
-		return portraitRepository.save(builder
+		var portrait = portraitRepository.save(builder
 				.characterId(characterId)
 				.storyOffset(storyOffset)
 				.version(version)
 				.status(PortraitStatus.PENDING)
 				.build());
+		inFlight.put(portrait.getId(), new CompletableFuture<>());
+		return portrait;
 	}
 
 	/**
 	 * Runs the jobs one after another, so a look waits for the base it is edited from.
 	 */
-	private void submit(List<Long> portraitIds) {
-		CompletableFuture.runAsync(() -> portraitIds.forEach(this::runJob), portraitExecutor);
+	private CompletableFuture<Void> submit(List<Long> portraitIds) {
+		return CompletableFuture.runAsync(() -> portraitIds.forEach(this::runTracked), portraitExecutor);
+	}
+
+	private void runTracked(Long portraitId) {
+		try {
+			runJob(portraitId);
+		} finally {
+			var job = inFlight.remove(portraitId);
+			if (job != null) {
+				job.complete(null);
+			}
+		}
 	}
 
 	private void runJob(Long portraitId) {

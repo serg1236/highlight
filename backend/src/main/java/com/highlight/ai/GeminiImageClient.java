@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -24,12 +25,20 @@ public class GeminiImageClient implements ImageGenerationClient {
 
 	@Override
 	public GeneratedImage generate(String prompt) {
-		return call(Content.fromParts(Part.fromText(prompt)));
+		return generate(prompt, List.of(), properties.aspectRatio());
 	}
 
 	@Override
 	public GeneratedImage edit(String prompt, SourceImage source) {
-		return call(Content.fromParts(Part.fromBytes(source.bytes(), source.mimeType()), Part.fromText(prompt)));
+		return generate(prompt, List.of(source), properties.aspectRatio());
+	}
+
+	@Override
+	public GeneratedImage generate(String prompt, List<SourceImage> references, String aspectRatio) {
+		var parts = new ArrayList<Part>();
+		references.forEach(reference -> parts.add(Part.fromBytes(reference.bytes(), reference.mimeType())));
+		parts.add(Part.fromText(prompt));
+		return call(Content.fromParts(parts.toArray(Part[]::new)), aspectRatio, references.size());
 	}
 
 	@Override
@@ -37,10 +46,10 @@ public class GeminiImageClient implements ImageGenerationClient {
 		return properties.model();
 	}
 
-	private GeneratedImage call(Content content) {
+	private GeneratedImage call(Content content, String aspectRatio, int referenceCount) {
 		var config = GenerateContentConfig.builder()
 				.responseModalities("TEXT", "IMAGE")
-				.imageConfig(ImageConfig.builder().aspectRatio(properties.aspectRatio()))
+				.imageConfig(ImageConfig.builder().aspectRatio(aspectRatio))
 				.build();
 		var response = geminiClient.models.generateContent(properties.model(), content, config);
 		var usage = response.usageMetadata();
@@ -48,8 +57,9 @@ public class GeminiImageClient implements ImageGenerationClient {
 		var outputTokens = usage.flatMap(GenerateContentResponseUsageMetadata::candidatesTokenCount).orElse(0)
 						   + usage.flatMap(GenerateContentResponseUsageMetadata::thoughtsTokenCount).orElse(0);
 		var image = imageOf(response, inputTokens, outputTokens);
-		log.info("Gemini image call finished: model={}, mimeType={}, bytes={}, inputTokens={}, outputTokens={}",
-				properties.model(), image.mimeType(), image.bytes().length, inputTokens, outputTokens);
+		log.info("Gemini image call finished: model={}, references={}, aspectRatio={}, mimeType={}, bytes={}, "
+				 + "inputTokens={}, outputTokens={}", properties.model(), referenceCount, aspectRatio, image.mimeType(),
+				image.bytes().length, inputTokens, outputTokens);
 		return image;
 	}
 

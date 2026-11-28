@@ -445,6 +445,135 @@ class PortraitServiceImplTest {
 	}
 
 	@Test
+	void ensurePortrait_readySlot_completesAtOnce() {
+		// given
+		var service = service(queuedJobs::add, 8);
+		givenSubject(subject(5L, 150, 3, 1));
+		givenReadyBook();
+		var base = row(5L, PortraitKind.BASE, PortraitStatus.READY, 0, 1);
+
+		// when
+		var actual = service.ensurePortrait(5L, 400);
+
+		// then
+		assertEquals(dto(base), actual.getNow(null));
+		assertTrue(queuedJobs.isEmpty());
+	}
+
+	@Test
+	void ensurePortrait_noBase_completesWhenGenerated() {
+		// given
+		var service = service(queuedJobs::add, 8);
+		var anna = subject(5L, 150, 3, 1, observation(51L, ObservationKind.APPEARANCE, ObservationCategory.HAIR,
+				"auburn hair", 50));
+		givenReadyBook();
+		givenStyleAndSetting();
+		when(imageClient.model()).thenReturn(MODEL);
+		givenGeneration(anna, input(List.of(new Trait(ObservationCategory.HAIR, "auburn hair", false, false)),
+				List.of()), "woman", "char_5_1_0.png");
+
+		// when
+		var actual = service.ensurePortrait(5L, 100);
+
+		// then
+		assertFalse(actual.isDone());
+		runQueuedJobs();
+		assertEquals(dto(rows.get(100L)), actual.getNow(null));
+		assertEquals(PortraitStatus.READY, actual.getNow(null).getStatus());
+	}
+
+	@Test
+	void ensurePortrait_slotAlreadyRunning_completesWithThatJob() {
+		// given
+		var service = service(queuedJobs::add, 8);
+		var anna = subject(5L, 150, 3, 1, observation(51L, ObservationKind.APPEARANCE, ObservationCategory.HAIR,
+				"auburn hair", 50));
+		givenReadyBook();
+		givenStyleAndSetting();
+		when(imageClient.model()).thenReturn(MODEL);
+		givenGeneration(anna, input(List.of(new Trait(ObservationCategory.HAIR, "auburn hair", false, false)),
+				List.of()), "woman", "char_5_1_0.png");
+		service.requestPortrait(5L, null);
+
+		// when
+		var actual = service.ensurePortrait(5L, 100);
+
+		// then
+		assertEquals(1, rows.size());
+		assertFalse(actual.isDone());
+		runQueuedJobs();
+		assertEquals(PortraitStatus.READY, actual.getNow(null).getStatus());
+	}
+
+	@Test
+	void ensurePortrait_lookWhileBaseGenerating_waitsForBaseThenQueuesLook() {
+		// given
+		var service = service(queuedJobs::add, 8);
+		var anna = subject(5L, 150, 3, 1,
+				observation(51L, ObservationKind.APPEARANCE, ObservationCategory.HAIR, "auburn hair", 50),
+				observation(52L, ObservationKind.CLOTHING, ObservationCategory.OUTERWEAR, "grey coat", 500));
+		givenSubject(anna);
+		givenReadyBook();
+		givenStyleAndSetting();
+		var traits = List.of(new Trait(ObservationCategory.HAIR, "auburn hair", false, false));
+		when(descriptionClient.describe(input(traits,
+				List.of(new Trait(ObservationCategory.OUTERWEAR, "grey coat", false, true))))).thenReturn(
+				new ExtractionResponse<>(new PortraitDescription("woman", List.of()), DESCRIPTION_USAGE));
+		when(descriptionClient.describe(input(traits,
+				List.of(new Trait(ObservationCategory.OUTERWEAR, "grey coat", false, false))))).thenReturn(
+				new ExtractionResponse<>(new PortraitDescription("woman in grey coat", List.of()), DESCRIPTION_USAGE));
+		when(imageClient.generate(PortraitPrompts.base(STYLE, "woman"))).thenReturn(image());
+		when(imageClient.model()).thenReturn(MODEL);
+		when(imageStorage.store(BOOK_ID, 5L, 1, 0, BYTES, "image/png")).thenReturn("char_5_1_0.png");
+		when(imageStorage.read(BOOK_ID, "char_5_1_0.png")).thenReturn(BYTES);
+		when(imageClient.edit(PortraitPrompts.look(STYLE, "woman in grey coat"), new SourceImage(BYTES, "image/png")))
+				.thenReturn(image());
+		when(imageStorage.store(BOOK_ID, 5L, 1, 500, BYTES, "image/png")).thenReturn("char_5_1_500.png");
+		service.requestPortrait(5L, null);
+
+		// when
+		var actual = service.ensurePortrait(5L, 800);
+
+		// then
+		runQueuedJobs();
+		assertFalse(actual.isDone());
+		runQueuedJobs();
+		var look = actual.getNow(null);
+		assertEquals(dto(rows.get(101L)), look);
+		assertEquals(List.of(PortraitKind.LOOK, PortraitStatus.READY, 500, 100L),
+				List.of(look.getKind(), look.getStatus(), look.getStoryOffset(), look.getParentId()));
+	}
+
+	@Test
+	void ensurePortrait_generationFails_completesWithFailedPortrait() {
+		// given
+		var service = service(queuedJobs::add, 8);
+		givenSubject(subject(5L, 150, 3, 1));
+		givenReadyBook();
+		when(styleRepository.findFirstByOrderByIdAsc()).thenReturn(Optional.empty());
+
+		// when
+		var actual = service.ensurePortrait(5L, 100);
+		runQueuedJobs();
+
+		// then
+		assertEquals(PortraitStatus.FAILED, actual.getNow(null).getStatus());
+	}
+
+	@Test
+	void ensurePortrait_bookNotExtracted_shouldThrowException() {
+		// given
+		var service = service(queuedJobs::add, 8);
+		givenSubject(subject(5L, 150, 3, 1));
+		book.setStatus(BookStatus.EXTRACTING_SCENES);
+		when(bookRepository.findById(BOOK_ID)).thenReturn(Optional.of(book));
+
+		// when / then
+		assertThrows(ConflictException.class, () -> service.ensurePortrait(5L, 100));
+		assertTrue(rows.isEmpty());
+	}
+
+	@Test
 	void edit_readyPortrait_queuesNextVersionWithUserChange() {
 		// given
 		var service = service(queuedJobs::add, 8);

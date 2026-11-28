@@ -5,6 +5,7 @@ import com.highlight.dto.PortraitImage;
 import com.highlight.dto.PortraitRequestResult;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Reference portraits of characters: a base image per character, looks for later points of the story, and
@@ -31,6 +32,16 @@ public interface PortraitService {
 	 *                                                   still being generated for a look
 	 */
 	PortraitRequestResult requestPortrait(Long characterId, Integer offset);
+
+	/**
+	 * The portrait that shows the character at {@code offset}, once it has been generated. Like
+	 * {@link #requestPortrait}, it reuses a READY or running portrait of the slot or queues one; when the look needs
+	 * a base that is still being generated, it waits for the base instead of failing. The future completes with the
+	 * portrait as stored when its job ends, so its status is READY or FAILED.
+	 *
+	 * @throws com.highlight.exception.ConflictException when the book is not ready for portraits
+	 */
+	CompletableFuture<PortraitDto> ensurePortrait(Long characterId, int offset);
 
 	/**
 	 * Queues the next version of the portrait's slot, edited from it as the prompt says.

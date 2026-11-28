@@ -1,9 +1,13 @@
 package com.highlight.service.support;
 
 import com.highlight.entity.BookStatus;
+import com.highlight.entity.ComicStatus;
+import com.highlight.entity.ImageStatus;
 import com.highlight.entity.PortraitStatus;
 import com.highlight.repository.BookRepository;
 import com.highlight.repository.CharacterPortraitRepository;
+import com.highlight.repository.ComicPanelImageRepository;
+import com.highlight.repository.ComicRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -14,9 +18,10 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * Jobs run in memory, so any book still waiting or extracting at startup, and any portrait still pending or
- * generating, was interrupted by a restart. An interrupted extraction fails the book. Interrupted portraits fail on
- * their own, and a book that was generating its portraits becomes READY, because its extracted data is complete.
+ * Jobs run in memory, so any book still waiting or extracting at startup, and any portrait, comic or panel image
+ * still pending or generating, was interrupted by a restart. An interrupted extraction fails the book. Interrupted
+ * portraits fail on their own, and a book that was generating its portraits becomes READY, because its extracted
+ * data is complete. Interrupted comics and panel images fail.
  */
 @Slf4j
 @Component
@@ -29,7 +34,13 @@ public class InterruptedExtractionRecovery {
 
 	private final BookRepository bookRepository;
 
+	static final String COMIC_INTERRUPTED_MESSAGE = "Comic generation was interrupted by an application restart";
+
 	private final CharacterPortraitRepository portraitRepository;
+
+	private final ComicRepository comicRepository;
+
+	private final ComicPanelImageRepository panelImageRepository;
 
 	@EventListener(ApplicationReadyEvent.class)
 	public void markInterruptedBooksFailed() {
@@ -58,5 +69,28 @@ public class InterruptedExtractionRecovery {
 			bookRepository.updateStatus(book.getId(), BookStatus.READY, PORTRAIT_INTERRUPTED_MESSAGE, Instant.now());
 			log.warn("Book with interrupted portraits marked ready: bookId={}", book.getId());
 		}
+	}
+
+	@EventListener(ApplicationReadyEvent.class)
+	public void recoverInterruptedComics() {
+		var comics = comicRepository.findAllByStatusIn(List.of(ComicStatus.PENDING, ComicStatus.SCRIPTING,
+				ComicStatus.DRAWING_BACKGROUND, ComicStatus.DRAWING_PANELS));
+		for (var comic : comics) {
+			comic.setStatus(ComicStatus.FAILED);
+			if (comic.getBackgroundStatus() != ImageStatus.READY) {
+				comic.setBackgroundStatus(ImageStatus.FAILED);
+			}
+			comic.setErrorMessage(COMIC_INTERRUPTED_MESSAGE);
+			log.warn("Marked interrupted comic as failed: comicId={}, bookId={}", comic.getId(), comic.getBookId());
+		}
+		comicRepository.saveAll(comics);
+		var images = panelImageRepository.findAllByStatusIn(List.of(ImageStatus.PENDING, ImageStatus.GENERATING));
+		for (var image : images) {
+			image.setStatus(ImageStatus.FAILED);
+			image.setErrorMessage(COMIC_INTERRUPTED_MESSAGE);
+			log.warn("Marked interrupted panel image as failed: imageId={}, comicId={}", image.getId(),
+					image.getComicId());
+		}
+		panelImageRepository.saveAll(images);
 	}
 }

@@ -3,9 +3,15 @@ package com.highlight.service.support;
 import com.highlight.entity.Book;
 import com.highlight.entity.BookStatus;
 import com.highlight.entity.CharacterPortrait;
+import com.highlight.entity.Comic;
+import com.highlight.entity.ComicPanelImage;
+import com.highlight.entity.ComicStatus;
+import com.highlight.entity.ImageStatus;
 import com.highlight.entity.PortraitStatus;
 import com.highlight.repository.BookRepository;
 import com.highlight.repository.CharacterPortraitRepository;
+import com.highlight.repository.ComicPanelImageRepository;
+import com.highlight.repository.ComicRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -30,8 +36,42 @@ class InterruptedExtractionRecoveryTest {
 	@Mock
 	private CharacterPortraitRepository portraitRepository;
 
+	@Mock
+	private ComicRepository comicRepository;
+
+	@Mock
+	private ComicPanelImageRepository panelImageRepository;
+
 	@InjectMocks
 	private InterruptedExtractionRecovery recovery;
+
+	@Test
+	void recoverInterruptedComics_failsOpenComicsAndPanelImages() {
+		// given
+		var scripting = Comic.builder().id(1L).status(ComicStatus.SCRIPTING).backgroundStatus(ImageStatus.PENDING)
+				.build();
+		var drawing = Comic.builder().id(2L).status(ComicStatus.DRAWING_PANELS).backgroundStatus(ImageStatus.READY)
+				.build();
+		var comics = List.of(scripting, drawing);
+		when(comicRepository.findAllByStatusIn(List.of(ComicStatus.PENDING, ComicStatus.SCRIPTING,
+				ComicStatus.DRAWING_BACKGROUND, ComicStatus.DRAWING_PANELS))).thenReturn(comics);
+		var image = ComicPanelImage.builder().id(5L).status(ImageStatus.GENERATING).build();
+		when(panelImageRepository.findAllByStatusIn(List.of(ImageStatus.PENDING, ImageStatus.GENERATING)))
+				.thenReturn(List.of(image));
+
+		// when
+		recovery.recoverInterruptedComics();
+
+		// then
+		verify(comicRepository).saveAll(comics);
+		verify(panelImageRepository).saveAll(List.of(image));
+		var message = InterruptedExtractionRecovery.COMIC_INTERRUPTED_MESSAGE;
+		assertEquals(List.of(ComicStatus.FAILED, ImageStatus.FAILED, message, ComicStatus.FAILED, ImageStatus.READY,
+						message, ImageStatus.FAILED, message),
+				List.of(scripting.getStatus(), scripting.getBackgroundStatus(), scripting.getErrorMessage(),
+						drawing.getStatus(), drawing.getBackgroundStatus(), drawing.getErrorMessage(),
+						image.getStatus(), image.getErrorMessage()));
+	}
 
 	@Test
 	void markInterruptedBooksFailed() {

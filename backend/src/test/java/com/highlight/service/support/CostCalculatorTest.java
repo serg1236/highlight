@@ -32,4 +32,22 @@ class CostCalculatorTest {
 	void cost(long inputTokens, long outputTokens, BigDecimal expected) {
 		assertEquals(expected, calculator.cost(new TokenUsage(inputTokens, outputTokens)));
 	}
+
+	@ParameterizedTest(name = "{0} in / {1} out at given rates -> {2}")
+	@CsvSource({
+			"10000, 3000, 0.050000",
+			"1000000, 0, 2.000000",
+			"1000001, 0, 4.000004"
+	})
+	void cost_givenPricing_usesItsRates(long inputTokens, long outputTokens, BigDecimal expected) {
+		// given
+		var pricing = new AnthropicProperties.Pricing(new BigDecimal("2.00"), new BigDecimal("10.00"), 1_000_000,
+				new BigDecimal("4.00"), new BigDecimal("20.00"));
+
+		// when
+		var actual = calculator.cost(new TokenUsage(inputTokens, outputTokens), pricing);
+
+		// then
+		assertEquals(expected, actual);
+	}
 }

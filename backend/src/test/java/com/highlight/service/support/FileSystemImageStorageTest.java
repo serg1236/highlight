@@ -56,6 +56,47 @@ class FileSystemImageStorageTest {
 		assertArrayEquals(IMAGE, storage.read(3L, fileName));
 	}
 
+	@ParameterizedTest
+	@ValueSource(strings = {"comic_5_bg", "comic_5_p0_v1", "comic_5_p9_v12", "char_7_2_0"})
+	void store_baseName_writesFileWithExtension(String baseName) {
+		// when
+		var fileName = storage.store(3L, baseName, IMAGE, "image/png");
+
+		// then
+		assertEquals(baseName + ".png", fileName);
+		assertArrayEquals(IMAGE, storage.read(3L, fileName));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"comic_5", "../comic_5_bg", "comic_x_bg", "panel_1"})
+	void store_invalidBaseName_shouldThrowException(String baseName) {
+		assertThrows(IllegalArgumentException.class, () -> storage.store(3L, baseName, IMAGE, "image/png"));
+	}
+
+	@Test
+	void deleteComic_removesOnlyThatComicsFiles() {
+		// given
+		var background = storage.store(3L, "comic_5_bg", IMAGE, "image/png");
+		var panel = storage.store(3L, "comic_5_p0_v1", IMAGE, "image/png");
+		var otherComic = storage.store(3L, "comic_51_p0_v1", IMAGE, "image/png");
+		var portrait = storage.store(3L, 7L, 1, 0, IMAGE, "image/png");
+
+		// when
+		storage.deleteComic(3L, 5L);
+
+		// then
+		var bookFolder = root.resolve("images/book3");
+		assertFalse(Files.exists(bookFolder.resolve(background)));
+		assertFalse(Files.exists(bookFolder.resolve(panel)));
+		assertTrue(Files.exists(bookFolder.resolve(otherComic)));
+		assertTrue(Files.exists(bookFolder.resolve(portrait)));
+	}
+
+	@Test
+	void deleteComic_missingFolder_doesNothing() {
+		assertDoesNotThrow(() -> storage.deleteComic(99L, 5L));
+	}
+
 	@Test
 	void store_unsupportedType_shouldThrowException() {
 		assertThrows(IllegalArgumentException.class, () -> storage.store(3L, 7L, 1, 0, IMAGE, "image/gif"));

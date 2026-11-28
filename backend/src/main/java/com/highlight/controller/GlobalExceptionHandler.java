@@ -1,7 +1,9 @@
 package com.highlight.controller;
 
+import com.highlight.ai.ExtractionException;
 import com.highlight.exception.BookParseException;
 import com.highlight.exception.ConflictException;
+import com.highlight.exception.NoMatchingSceneException;
 import com.highlight.exception.ResourceNotFoundException;
 import com.highlight.exception.UnsupportedBookFormatException;
 import lombok.extern.slf4j.Slf4j;
@@ -30,6 +32,21 @@ public class GlobalExceptionHandler {
 	public ProblemDetail handleConflict(ConflictException e) {
 		log.warn("Rejected request: {}", e.getMessage());
 		return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
+	}
+
+	@ExceptionHandler(NoMatchingSceneException.class)
+	public ProblemDetail handleNoMatchingScene(NoMatchingSceneException e) {
+		log.warn("Rejected comic request: {}", e.getMessage());
+		return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, e.getMessage());
+	}
+
+	/**
+	 * A model call made while handling the request (the comic's scene selection) refused or returned nothing usable.
+	 */
+	@ExceptionHandler(ExtractionException.class)
+	public ProblemDetail handleModelFailure(ExtractionException e) {
+		log.error("Model call failed during request: {}", e.getMessage());
+		return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_GATEWAY, e.getMessage());
 	}
 
 	@ExceptionHandler(MaxUploadSizeExceededException.class)

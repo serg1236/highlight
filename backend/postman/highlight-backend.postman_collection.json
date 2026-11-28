@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "highlight-backend",
-    "description": "Book upload and extraction API: characters, scenes, locations, world setting and character portraits.\n\nTypical flow: Upload book → poll Get book until status is GENERATING_CHARACTERS or READY (or FAILED) → List characters → Get character state at offset → List scenes / List locations / Get setting → List portraits / Request portrait → Edit portrait → Get portrait image.\n\nUpload stores the new book id in `bookId`; List characters stores the first character's id in `characterId` (and its `portraitId` when it has one); List portraits, Request portrait and Edit portrait store the returned portrait id in `portraitId`.",
+    "description": "Book upload and extraction API: characters, scenes, locations, world setting, character portraits and comics.\n\nTypical flow: Upload book → poll Get book until status is GENERATING_CHARACTERS or READY (or FAILED) → List characters → Get character state at offset → List scenes / List locations / Get setting → List portraits / Request portrait → Edit portrait → Get portrait image → Create comic → poll Get comic until READY or FAILED → Get comic background / Get panel image → Regenerate panel → Delete comic.\n\nUpload stores the new book id in `bookId`; List characters stores the first character's id in `characterId` (and its `portraitId` when it has one); List portraits, Request portrait and Edit portrait store the returned portrait id in `portraitId`. List scenes stores the first scene's id in `sceneId`; the Create comic and List comics requests store `comicId`; Get comic stores `panelId` and `panelImageId`.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -28,6 +28,34 @@
     {
       "key": "editPrompt",
       "value": "give her a straw bonnet"
+    },
+    {
+      "key": "sceneId",
+      "value": "1"
+    },
+    {
+      "key": "comicId",
+      "value": "1"
+    },
+    {
+      "key": "panelId",
+      "value": "1"
+    },
+    {
+      "key": "panelImageId",
+      "value": "1"
+    },
+    {
+      "key": "comicPrompt",
+      "value": "first meeting of Elizabeth and Darcy"
+    },
+    {
+      "key": "panelCount",
+      "value": "4"
+    },
+    {
+      "key": "panelPrompt",
+      "value": "make it rain"
     }
   ],
   "item": [
@@ -130,7 +158,7 @@
                 "{{bookId}}"
               ]
             },
-            "description": "Deletes the book with everything extracted from it, including its portraits and their image files. Returns 204.\n\nErrors: 404 for an unknown id."
+            "description": "Deletes the book with everything extracted from it, including its portraits, comics and their image files. Returns 204.\n\nErrors: 404 for an unknown id."
           }
         }
       ]
@@ -232,8 +260,23 @@
                 }
               ]
             },
-            "description": "Scenes in reading order, each with offsets, summary, location, time of day, timeline shift and the characters present (with whether they speak). Set dialogOnly=true to keep only scenes with dialog.\n\nErrors: 404 for an unknown book."
-          }
+            "description": "Scenes in reading order, each with offsets, summary, location, time of day, timeline shift and the characters present (with whether they speak). Set dialogOnly=true to keep only scenes with dialog.\n\nErrors: 404 for an unknown book.\n\nStores the first scene's id in `sceneId`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const scenes = pm.response.code === 200 ? pm.response.json() : [];",
+                  "if (scenes.length > 0) {",
+                  "    pm.collectionVariables.set('sceneId', scenes[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "List locations",
@@ -457,6 +500,291 @@
               ]
             },
             "description": "Image bytes of a READY portrait with its image content type and `Cache-Control: max-age=31536000, public, immutable` (an edit is a new portrait with its own id).\n\nErrors: 404 for an unknown portrait id or until the portrait is READY."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Comics",
+      "item": [
+        {
+          "name": "Create comic from prompt",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 202', () => pm.response.to.have.status(202));",
+                  "if (pm.response.code === 202) {",
+                  "    const body = pm.response.json();",
+                  "    pm.collectionVariables.set('comicId', body.comic.id);",
+                  "    if (body.scene) {",
+                  "        pm.collectionVariables.set('sceneId', body.scene.sceneId);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/books/{{bookId}}/comics",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "books",
+                "{{bookId}}",
+                "comics"
+              ]
+            },
+            "description": "Picks the scene the prompt means (one model call during the request), queues a comic and returns 202 with `comic`, the chosen `scene` and up to 2 `alternatives` (sceneId, sceneIndex, summary, reason). If the pick is wrong, retry with an alternative's sceneId in Create comic from scene. `panelCount` (2-10) is optional; omit it to let the script choose. Poll Get comic until READY or FAILED. Stores `comicId` and the chosen `sceneId`.\n\nErrors: 400 for a missing or blank prompt (without sceneId), a prompt over 500 characters or panelCount outside 2-10, 404 for an unknown book id, 409 when the book is not GENERATING_CHARACTERS or READY, or the picked scene has no located text, 422 when no scene matches the prompt or the book has no scenes, 502 when scene selection refuses or returns nothing usable.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"prompt\": \"{{comicPrompt}}\",\n  \"panelCount\": {{panelCount}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create comic from scene",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 202', () => pm.response.to.have.status(202));",
+                  "if (pm.response.code === 202) {",
+                  "    const body = pm.response.json();",
+                  "    pm.collectionVariables.set('comicId', body.comic.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/books/{{bookId}}/comics",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "books",
+                "{{bookId}}",
+                "comics"
+              ]
+            },
+            "description": "Queues a comic of the scene `sceneId` and returns 202 with `comic` (`scene` and `alternatives` are null). An optional `prompt` (at most 500 characters) guides the script, for example to adapt only part of the scene; `panelCount` (2-10) is optional. Poll Get comic until READY or FAILED. Stores `comicId`.\n\nErrors: 400 for a prompt over 500 characters or panelCount outside 2-10, 404 for an unknown book or scene id or a scene of another book, 409 when the book is not GENERATING_CHARACTERS or READY, or the scene has no located text.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sceneId\": {{sceneId}},\n  \"panelCount\": {{panelCount}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List comics",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const comics = pm.response.code === 200 ? pm.response.json() : [];",
+                  "if (comics.length > 0) {",
+                  "    pm.collectionVariables.set('comicId', comics[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/books/{{bookId}}/comics",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "books",
+                "{{bookId}}",
+                "comics"
+              ]
+            },
+            "description": "The book's comics, newest first, without panels (`panels` is null). Stores the newest comic's id in `comicId`.\n\nErrors: 404 for an unknown book id."
+          }
+        },
+        {
+          "name": "Get comic",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const panels = pm.response.code === 200 ? pm.response.json().panels || [] : [];",
+                  "if (panels.length > 0) {",
+                  "    pm.collectionVariables.set('panelId', panels[0].id);",
+                  "    const ready = (panels[0].images || []).filter(i => i.status === 'READY');",
+                  "    if (ready.length > 0) {",
+                  "        pm.collectionVariables.set('panelImageId', ready[ready.length - 1].id);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/comics/{{comicId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "comics",
+                "{{comicId}}"
+              ]
+            },
+            "description": "Status (PENDING, SCRIPTING, DRAWING_BACKGROUND, DRAWING_PANELS, READY, FAILED), background status and URL, token usage, costUsd, imageCostUsd, errorMessage and the panels in reading order: shot, aspect, composition, extras, source quote and offsets, visible characters (label, name, characterId, portraitId, pose), dialog lines and every image version (oldest first; show the highest READY one). Stores the first panel's id in `panelId` and its newest READY image id in `panelImageId`.\n\nErrors: 404 for an unknown comic id."
+          }
+        },
+        {
+          "name": "Get comic background",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/comics/{{comicId}}/background",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "comics",
+                "{{comicId}}",
+                "background"
+              ]
+            },
+            "description": "Image bytes of the comic's empty background with `Cache-Control: max-age=31536000, public, immutable`.\n\nErrors: 404 for an unknown comic id or until the background is READY."
+          }
+        },
+        {
+          "name": "Regenerate panel",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 202', () => pm.response.to.have.status(202));",
+                  "if (pm.response.code === 202) {",
+                  "    pm.collectionVariables.set('panelImageId', pm.response.json().id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/panels/{{panelId}}/images",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "panels",
+                "{{panelId}}",
+                "images"
+              ]
+            },
+            "description": "Queues the next image version of the panel and returns 202. The body is optional; `prompt` (at most 500 characters) adds an instruction. Poll Get comic until the new version is READY or FAILED. Stores `panelImageId`; Get panel image returns 404 until that version is READY.\n\nErrors: 400 for a too long prompt, 404 for an unknown panel id, 409 when the comic is not READY or FAILED or the book is not GENERATING_CHARACTERS or READY.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"prompt\": \"{{panelPrompt}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get panel image",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/panel-images/{{panelImageId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "panel-images",
+                "{{panelImageId}}"
+              ]
+            },
+            "description": "Image bytes of a READY panel image with `Cache-Control: max-age=31536000, public, immutable` (a regeneration is a new image with its own id).\n\nErrors: 404 for an unknown image id or until the image is READY."
+          }
+        },
+        {
+          "name": "Delete comic",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/comics/{{comicId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "comics",
+                "{{comicId}}"
+              ]
+            },
+            "description": "Deletes the comic, and its image files after the delete commits. Returns 204.\n\nErrors: 404 for an unknown comic id."
           }
         }
       ]

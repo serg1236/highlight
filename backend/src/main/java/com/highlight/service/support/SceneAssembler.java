@@ -31,7 +31,8 @@ public class SceneAssembler {
 
 	public List<BookScene> assemble(Long bookId, String text, List<BookChapter> chapters,
 									List<ChunkSceneBatch> batches, List<BookCharacter> characters, MergedLocations locations) {
-		var names = nameIndex(characters);
+		var names = CharacterNameIndex.of(characters, character -> Stream.concat(
+				Stream.of(character.getCanonicalName()), character.getAliases().stream().map(CharacterAlias::getAlias)));
 		var scenes = new ArrayList<BookScene>();
 		for (var batch : batches) {
 			var starts = locateStarts(text, batch);
@@ -101,7 +102,7 @@ public class SceneAssembler {
 	}
 
 	private static void extend(BookScene scene, ExtractedScene continuation, int end,
-							   Map<String, Optional<BookCharacter>> names, MergedLocations locations) {
+							   CharacterNameIndex<BookCharacter> names, MergedLocations locations) {
 		if (scene.getStartOffset() != null) {
 			scene.setEndOffset(end);
 		}
@@ -129,15 +130,15 @@ public class SceneAssembler {
 	}
 
 	private static void addPresences(BookScene scene, List<ScenePresence> presences,
-									 Map<String, Optional<BookCharacter>> names) {
+									 CharacterNameIndex<BookCharacter> names) {
 		for (var presence : presences) {
 			if (presence.name() == null || presence.name().isBlank()) {
 				continue;
 			}
-			var match = names.get(key(presence.name()));
-			if (match == null || match.isEmpty()) {
+			var match = names.find(presence.name());
+			if (match.isEmpty()) {
 				log.warn("Scene character not resolved: bookId={}, scene={}, name={}, reason={}", scene.getBookId(),
-						scene.getSceneIndex(), presence.name(), match == null ? "unknown" : "ambiguous");
+						scene.getSceneIndex(), presence.name(), names.missReason(presence.name()));
 				continue;
 			}
 			var character = match.get();
@@ -150,27 +151,6 @@ public class SceneAssembler {
 									.speaks(presence.speaks())
 									.build()));
 		}
-	}
-
-	/**
-	 * Lower-cased canonical names and aliases; an empty value marks a name shared by several characters.
-	 */
-	private static Map<String, Optional<BookCharacter>> nameIndex(List<BookCharacter> characters) {
-		var index = new HashMap<String, Optional<BookCharacter>>();
-		for (var character : characters) {
-			Stream.concat(Stream.of(character.getCanonicalName()),
-							character.getAliases().stream().map(CharacterAlias::getAlias))
-					.filter(name -> name != null && !name.isBlank())
-					.map(SceneAssembler::key)
-					.distinct()
-					.forEach(name -> index.merge(name, Optional.of(character),
-							(existing, added) -> existing.equals(added) ? existing : Optional.empty()));
-		}
-		return index;
-	}
-
-	private static String key(String name) {
-		return name.strip().toLowerCase(Locale.ROOT);
 	}
 
 	private static String nullToEmpty(String value) {

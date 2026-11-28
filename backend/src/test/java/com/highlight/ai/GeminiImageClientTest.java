@@ -16,6 +16,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.List;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
@@ -97,6 +98,31 @@ class GeminiImageClientTest {
 				.withRequestBody(matchingJsonPath("$.contents[0].parts[0].inlineData.mimeType", equalTo("image/png")))
 				.withRequestBody(matchingJsonPath("$.contents[0].parts[0].inlineData.data", equalTo(base64(source))))
 				.withRequestBody(matchingJsonPath("$.contents[0].parts[1].text", equalTo("add a hat"))));
+	}
+
+	@Test
+	void generate_withReferences_sendsImagesInOrderThenPromptWithAspectRatio() {
+		// given
+		stubResponse("""
+				{"candidates":[{"content":{"role":"model","parts":[
+				{"inlineData":{"mimeType":"image/png","data":"%s"}}]},"finishReason":"STOP"}],
+				"usageMetadata":{"promptTokenCount":2300,"candidatesTokenCount":1290}}"""
+				.formatted(base64(IMAGE)));
+		var background = "background".getBytes(StandardCharsets.UTF_8);
+		var portrait = "portrait".getBytes(StandardCharsets.UTF_8);
+
+		// when
+		var actual = client.generate("draw panel", List.of(new SourceImage(background, "image/png"),
+				new SourceImage(portrait, "image/webp")), "16:9");
+
+		// then
+		assertEquals(new GeneratedImage(actual.bytes(), "image/png", 2300, 1290), actual);
+		server.verify(postRequestedFor(urlPathEqualTo(ENDPOINT))
+				.withRequestBody(matchingJsonPath("$.contents[0].parts[0].inlineData.data", equalTo(base64(background))))
+				.withRequestBody(matchingJsonPath("$.contents[0].parts[1].inlineData.mimeType", equalTo("image/webp")))
+				.withRequestBody(matchingJsonPath("$.contents[0].parts[1].inlineData.data", equalTo(base64(portrait))))
+				.withRequestBody(matchingJsonPath("$.contents[0].parts[2].text", equalTo("draw panel")))
+				.withRequestBody(matchingJsonPath("$.generationConfig.imageConfig.aspectRatio", equalTo("16:9"))));
 	}
 
 	@ParameterizedTest

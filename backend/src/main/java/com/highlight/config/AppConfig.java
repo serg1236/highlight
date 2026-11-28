@@ -15,14 +15,18 @@ import java.util.concurrent.Executor;
 @Configuration
 @EnableAsync
 @EnableConfigurationProperties({AnthropicProperties.class, ExtractionProperties.class, ImageProperties.class,
-		PortraitProperties.class, StorageProperties.class})
+		PortraitProperties.class, StorageProperties.class, ComicProperties.class})
 public class AppConfig {
 
 	public static final String EXTRACTION_EXECUTOR = "extractionExecutor";
 
 	public static final String PORTRAIT_EXECUTOR = "portraitExecutor";
 
+	public static final String COMIC_EXECUTOR = "comicExecutor";
+
 	private static final int PORTRAIT_QUEUE_CAPACITY = 1000;
+
+	private static final int COMIC_QUEUE_CAPACITY = 100;
 
 	@Bean(destroyMethod = "close")
 	public AnthropicClient anthropicClient(AnthropicProperties properties) {
@@ -58,7 +62,8 @@ public class AppConfig {
 	}
 
 	/**
-	 * Runs single portrait jobs, both the eager ones after extraction and those requested over the API.
+	 * Runs single image jobs: portraits (the eager ones after extraction and those requested over the API) and the
+	 * backgrounds and panels of comics. Its size caps the image calls running at once.
 	 */
 	@Bean(name = PORTRAIT_EXECUTOR)
 	public Executor portraitExecutor(ImageProperties properties) {
@@ -67,6 +72,22 @@ public class AppConfig {
 		executor.setCorePoolSize(properties.parallelism());
 		executor.setMaxPoolSize(properties.parallelism());
 		executor.setQueueCapacity(PORTRAIT_QUEUE_CAPACITY);
+		executor.setWaitForTasksToCompleteOnShutdown(false);
+		executor.initialize();
+		return executor;
+	}
+
+	/**
+	 * Runs one job per comic. A job waits for its portraits and panels on the portrait executor and never runs image
+	 * calls itself, so the two pools cannot block each other.
+	 */
+	@Bean(name = COMIC_EXECUTOR)
+	public Executor comicExecutor(ComicProperties properties) {
+		var executor = new ThreadPoolTaskExecutor();
+		executor.setThreadNamePrefix("comic-");
+		executor.setCorePoolSize(properties.concurrentComics());
+		executor.setMaxPoolSize(properties.concurrentComics());
+		executor.setQueueCapacity(COMIC_QUEUE_CAPACITY);
 		executor.setWaitForTasksToCompleteOnShutdown(false);
 		executor.initialize();
 		return executor;

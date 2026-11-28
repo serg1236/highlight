@@ -23,7 +23,13 @@ public class CostCalculator {
 	private final AnthropicProperties properties;
 
 	public BigDecimal cost(TokenUsage usage) {
-		var pricing = properties.pricing();
+		return cost(usage, properties.pricing());
+	}
+
+	/**
+	 * Prices a call to a model other than the configured one, such as the comic script model.
+	 */
+	public BigDecimal cost(TokenUsage usage, AnthropicProperties.Pricing pricing) {
 		var longContext = usage.inputTokens() > pricing.longContextThreshold();
 		var inputRate = longContext ? pricing.longContextInput() : pricing.input();
 		var outputRate = longContext ? pricing.longContextOutput() : pricing.output();

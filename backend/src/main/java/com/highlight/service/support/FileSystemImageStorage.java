@@ -27,7 +27,11 @@ public class FileSystemImageStorage implements ImageStorage {
 			"image/jpeg", "jpg",
 			"image/webp", "webp");
 
-	private static final Pattern FILE_NAME = Pattern.compile("char_\\d+_\\d+_\\d+\\.(png|jpg|webp)");
+	private static final String BASE_NAMES = "char_\\d+_\\d+_\\d+|comic_\\d+_bg|comic_\\d+_p\\d+_v\\d+";
+
+	private static final Pattern BASE_NAME = Pattern.compile(BASE_NAMES);
+
+	private static final Pattern FILE_NAME = Pattern.compile("(" + BASE_NAMES + ")\\.(png|jpg|webp)");
 
 	private final Path root;
 
@@ -46,11 +50,19 @@ public class FileSystemImageStorage implements ImageStorage {
 
 	@Override
 	public String store(Long bookId, Long characterId, int version, int storyOffset, byte[] bytes, String mimeType) {
+		return store(bookId, "char_" + characterId + "_" + version + "_" + storyOffset, bytes, mimeType);
+	}
+
+	@Override
+	public String store(Long bookId, String baseName, byte[] bytes, String mimeType) {
+		if (baseName == null || !BASE_NAME.matcher(baseName).matches()) {
+			throw new IllegalArgumentException("Invalid image name " + baseName);
+		}
 		var extension = EXTENSIONS.get(mimeType);
 		if (extension == null) {
 			throw new IllegalArgumentException("Unsupported image type " + mimeType);
 		}
-		var fileName = "char_" + characterId + "_" + version + "_" + storyOffset + "." + extension;
+		var fileName = baseName + "." + extension;
 		var directory = bookDirectory(bookId);
 		try {
 			Files.createDirectories(directory);
@@ -84,6 +96,23 @@ public class FileSystemImageStorage implements ImageStorage {
 		} catch (IOException e) {
 			throw new UncheckedIOException("Cannot delete image " + fileName + " of book " + bookId, e);
 		}
+	}
+
+	@Override
+	public void deleteComic(Long bookId, Long comicId) {
+		var directory = bookDirectory(bookId);
+		if (!Files.exists(directory)) {
+			return;
+		}
+		var prefix = "comic_" + comicId + "_";
+		try (var paths = Files.list(directory)) {
+			for (var path : paths.filter(path -> path.getFileName().toString().startsWith(prefix)).toList()) {
+				Files.delete(path);
+			}
+		} catch (IOException e) {
+			throw new UncheckedIOException("Cannot delete images of comic " + comicId + " of book " + bookId, e);
+		}
+		log.info("Comic images deleted: bookId={}, comicId={}", bookId, comicId);
 	}
 
 	@Override
