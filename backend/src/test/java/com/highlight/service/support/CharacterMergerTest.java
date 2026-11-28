@@ -40,14 +40,16 @@ class CharacterMergerTest {
 	}
 
 	@Test
-	void assemble_roleObservation_keepsInferredFlag() {
+	void assemble_keepsInferredAndTemporaryFlags() {
 		// given
 		var occupation = new LocatedObservation(ObservationKind.ROLE, ObservationCategory.OCCUPATION, "housekeeper",
-				"Mrs. Hill brought the tea", 20, 45, 10L, false, true);
+				"Mrs. Hill brought the tea", 20, 45, 10L, false, true, false);
+		var bruise = new LocatedObservation(ObservationKind.APPEARANCE, ObservationCategory.MARKS, "bruised cheek",
+				"her cheek was bruised", 50, 71, 10L, false, false, true);
 		var candidates = List.of(new CandidateCharacter(0, "Mrs. Hill", List.of(), CharacterSex.FEMALE,
-				List.of(occupation)));
+				List.of(occupation, bruise)));
 		var expected = List.of(new Snapshot(BOOK_ID, "Mrs. Hill", CharacterSex.FEMALE, 20, List.of(),
-				List.of(occupation)));
+				List.of(occupation, bruise)));
 
 		// when
 		var actual = merger.assemble(BOOK_ID, candidates, List.of());
@@ -129,7 +131,7 @@ class CharacterMergerTest {
 												  Long chapterId) {
 		return new LocatedObservation(category == ObservationCategory.HAIR ? ObservationKind.APPEARANCE
 				: ObservationKind.CLOTHING, category, description, "quote " + description, start,
-				start == null ? null : start + 5, chapterId, false, false);
+				start == null ? null : start + 5, chapterId, false, false, false);
 	}
 
 	static List<Snapshot> snapshots(List<BookCharacter> characters) {
@@ -139,7 +141,7 @@ class CharacterMergerTest {
 								.map(observation -> new LocatedObservation(observation.getKind(), observation.getCategory(),
 										observation.getDescription(), observation.getQuote(), observation.getStartOffset(),
 										observation.getEndOffset(), observation.getChapterId(), observation.isExplicitChange(),
-										observation.isInferred()))
+										observation.isInferred(), observation.isTemporary()))
 								.toList()))
 				.toList();
 	}

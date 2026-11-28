@@ -53,15 +53,27 @@ public class ClaudeCharacterExtractionClient implements CharacterExtractionClien
 			- CLOTHING categories: OUTFIT (whole outfit), TOP, BOTTOM, OUTERWEAR, FOOTWEAR, HEADWEAR, ACCESSORY.
 			- ROLE categories: OCCUPATION, SOCIAL_CLASS.
 			- description: a short phrase usable in an image prompt, e.g. "long auburn hair". Always write \
-			it in English, even when the book and the quote are in another language: translate the meaning, \
-			never copy the original wording.
-			- quote: copy the supporting sentence or clause from the excerpt exactly, in the original \
-			language, character for character, at most about 40 words. Do not paraphrase or fix punctuation.
+			it in English, even when the book and the quote are in another language: translate the meaning \
+			instead of copying the original wording. This applies to description only; quote is the opposite.
+			- quote: one contiguous span copied from the excerpt exactly, in the original language, character \
+			for character, at most about 40 words; prefer a short exact clause of about 5-25 words. A program \
+			searches the book for the quote and drops the observation when it does not match, so:
+			  - keep every word in the form the text uses: never change the case or ending of a name (if the \
+			text says "Клару", do not write "Клара"), and never add the person's name to make the quote \
+			self-explanatory;
+			  - never drop, add or reorder a word, including particles and short words, and do not fix \
+			punctuation;
+			  - never join separate parts with "..."; quote the single clause that supports the fact;
+			  - for an inferred ROLE or AGE, quote the clause that implies it; never write a sentence that \
+			summarizes the evidence.
 			- chapter: the number from the nearest [[CHAPTER n: ...]] marker before the quote.
 			- explicitChange: true only when the text says the appearance, clothing or role changed, e.g. "she \
 			had cut her hair short" or "he changed into a black coat".
 			- inferred: false when the quote states the fact; true when the quote only implies it (allowed \
 			only for AGE and ROLE).
+			- temporary: true for a passing state that will not last beyond the scene: an injury, bruise, \
+			swelling, blood, dirt, sweat, tears, or wet, stained or torn clothes. False for lasting traits, \
+			including scars, tattoos and glasses, for ordinary clothing and for ROLE.
 			- When a sentence describes several people, attribute each trait to the right person.
 			
 			Return an empty list when the excerpt has no named characters.

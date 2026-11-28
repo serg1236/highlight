@@ -51,3 +51,25 @@ highlight:
     concurrent-books: 2
     # Scene calls run in parallel per book, at most this many at once.
     scene-parallelism: 4
+  image:
+    api-key: ${GEMINI_API_KEY:}
+    base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com}
+    # Nano Banana 2; the cheaper tier is enough for reference portraits and their edits.
+    model: ${GEMINI_IMAGE_MODEL:gemini-3.1-flash-image}
+    # Portrait orientation, so a full-body figure fills the frame.
+    aspect-ratio: "3:4"
+    timeout: 3m
+    # Image calls running at once across all books.
+    parallelism: 4
+    # USD per 1M tokens. Keep in sync with the model above (check ai.google.dev/pricing).
+    pricing:
+      input: 0.30
+      output: 30.00
+  portrait:
+    # Base portraits generated right after extraction; 0 generates them only on request.
+    eager-count: 8
+    # A character needs at least this many scenes to be generated eagerly.
+    min-scenes: 2
+  storage:
+    # Images are stored under <root>/book<id>/.
+    root: ${STORAGE_ROOT:./data}

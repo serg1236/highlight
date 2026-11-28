@@ -27,7 +27,8 @@ import java.util.stream.Collectors;
  * ({@code EXTRACTING_SCENES}). The character roster is carried forward so names stay consistent, and every scene
  * call sees the complete roster of the first pass plus the location names of earlier scene waves. Then, still in
  * {@code EXTRACTING_SCENES}, merges characters across chunks, synthesizes the world setting and locations from the
- * whole book, and stores everything with offsets located in the book text.
+ * whole book, and stores everything with offsets located in the book text. Ends in {@code GENERATING_CHARACTERS},
+ * from where the portrait job takes over.
  */
 @Slf4j
 @Service
@@ -131,7 +132,7 @@ public class BookExtractionServiceImpl implements BookExtractionService {
 		settingRepository.save(settingAssembler.toSetting(bookId, world));
 		clueRepository.saveAll(clues);
 		correctLanguage(book, detectedLanguages);
-		book.setStatus(BookStatus.READY);
+		book.setStatus(BookStatus.GENERATING_CHARACTERS);
 		book = bookRepository.save(book);
 		log.info("Extraction finished: bookId={}, chunks={}, candidates={}, characters={}, scenes={}, locations={}, "
 				 + "clues={}, inputTokens={}, outputTokens={}, costUsd={}", bookId, chunks.size(), candidates.size(),
@@ -327,13 +328,17 @@ public class BookExtractionServiceImpl implements BookExtractionService {
 									  List<BookChapter> chapters, Long bookId, String characterName) {
 		var span = quoteLocator.locate(text, chunk.startOffset(), chunk.endOffset(), observation.quote());
 		if (span.isEmpty()) {
-			log.warn("Quote not found in text: bookId={}, chunk={}, character={}, quote={}", bookId, chunk.index(),
-					characterName, observation.quote());
+			span = quoteLocator.locateApproximately(text, chunk.startOffset(), chunk.endOffset(), observation.quote());
+			span.ifPresentOrElse(found -> log.info("Quote matched approximately: bookId={}, chunk={}, character={}, "
+												   + "quote={}, matched={}", bookId, chunk.index(), characterName, observation.quote(),
+							text.substring(found.start(), found.end())),
+					() -> log.warn("Quote not found in text: bookId={}, chunk={}, character={}, quote={}", bookId,
+							chunk.index(), characterName, observation.quote()));
 		}
 		return new LocatedObservation(observation.kind(), observation.category(), observation.description(),
 				observation.quote(), span.map(found -> found.start()).orElse(null),
 				span.map(found -> found.end()).orElse(null), ChapterLookup.chapterId(chapters, span,
-				observation.chapter()), observation.explicitChange(), observation.inferred());
+				observation.chapter()), observation.explicitChange(), observation.inferred(), observation.temporary());
 	}
 
 	private void markFailed(Long bookId, Exception cause) {

@@ -13,12 +13,17 @@ public record ExtractedObservation(
 		@JsonPropertyDescription("Short normalized phrase, always in English regardless of the quote's language, "
 								 + "e.g. 'long auburn hair'")
 		String description,
-		@JsonPropertyDescription("Exact sentence or clause from the excerpt, copied character for character")
+		@JsonPropertyDescription("One contiguous span of the excerpt copied character for character: same word "
+								 + "forms, no added, dropped or reordered words, no '...'")
 		String quote,
 		@JsonPropertyDescription("Number from the nearest preceding [[CHAPTER n: ...]] marker")
 		int chapter,
 		@JsonPropertyDescription("True only when the text says the appearance, clothing or role changed")
 		boolean explicitChange,
 		@JsonPropertyDescription("True when the quote implies the fact rather than stating it; only for AGE and ROLE")
-		boolean inferred) {
+		boolean inferred,
+		@JsonPropertyDescription("True for a passing state that will not last beyond the scene, such as an injury, "
+								 + "bruise, blood, dirt, or wet, stained or torn clothes; false for scars, tattoos, "
+								 + "glasses and ordinary clothing")
+		boolean temporary) {
 }

@@ -168,11 +168,11 @@ class BookExtractionServiceImplTest {
 		var expectedCharacters = List.of(new CharacterSnapshot("Anna Smith", CharacterSex.FEMALE, hairStart,
 				List.of("Anna", "Ann", "Annie"), List.of(
 				new LocatedObservation(ObservationKind.APPEARANCE, ObservationCategory.HAIR, "red hair",
-						"Anna had red hair", hairStart, hairStart + 17, 10L, false, false),
+						"Anna had red hair", hairStart, hairStart + 17, 10L, false, false, false),
 				new LocatedObservation(ObservationKind.CLOTHING, ObservationCategory.OUTERWEAR, "green coat",
-						"wore a green coat", coatStart, coatStart + 17, 11L, false, false),
+						"wore a green coat", coatStart, coatStart + 17, 11L, false, false, false),
 				new LocatedObservation(ObservationKind.CLOTHING, ObservationCategory.HEADWEAR, "blue hat",
-						"a blue hat", null, null, 11L, false, false))));
+						"a blue hat", null, null, 11L, false, false, false))));
 		var expectedLocations = List.of(new LocationSnapshot("Kitchen", "Victorian kitchen", hairStart));
 		var expectedScenes = List.of(
 				new SceneSnapshot(0, 10L, hairStart, hairStart + 17, "Kitchen", List.of("Anna Smith:false")),
@@ -181,7 +181,7 @@ class BookExtractionServiceImplTest {
 		var expectedClues = List.of(new ClueSnapshot(SettingClueCategory.TECHNOLOGY, "gas lamps", redHairStart,
 				10L));
 		// characters 0.000200 + 0.000260 + 0.000140, scenes 3 x 0.000150, merge 0.000075, world 0.000080
-		var expectedBook = new BookSnapshot(BookStatus.READY, 6, 6, 6800, 1050, new BigDecimal("0.001205"), null,
+		var expectedBook = new BookSnapshot(BookStatus.GENERATING_CHARACTERS, 6, 6, 6800, 1050, new BigDecimal("0.001205"), null,
 				"en");
 
 		// when
@@ -223,7 +223,33 @@ class BookExtractionServiceImplTest {
 		verify(sceneClient).synthesizeWorld(EMPTY_WORLD_INPUT);
 		verify(characterRepository).saveAll(charactersCaptor.capture());
 		assertEquals(expectedCharacters, snapshots(charactersCaptor.getValue()));
-		assertEquals(BookStatus.READY, book.getStatus());
+		assertEquals(BookStatus.GENERATING_CHARACTERS, book.getStatus());
+	}
+
+	@Test
+	void extract_alteredObservationQuote_locatedApproximately() {
+		// given
+		var chapters = List.of(chapter(10L, 0, 0, TEXT.length()));
+		givenStoredBook(chapters);
+		var service = serviceWithChunkTokens(WHOLE_TEXT_TOKENS, WHOLE_TEXT_TOKENS);
+		var anna = new ExtractedCharacter("Anna", List.of(), CharacterSex.FEMALE, List.of(
+				observation(ObservationKind.CLOTHING, ObservationCategory.OUTERWEAR, "green coat",
+						"Ann wore ... a green coat", 2)));
+		when(extractionClient.extractCharacters(prompt(1, TEXT), List.of())).thenReturn(response(List.of(anna), 10, 5));
+		when(sceneClient.extractScenes(prompt(1, TEXT), List.of(new RosterEntry("Anna", List.of())), List.of()))
+				.thenReturn(scenes(NO_SCENES));
+		givenEmptyWorld();
+		var coatStart = TEXT.indexOf("Ann wore a green coat");
+		var expectedCharacters = List.of(new CharacterSnapshot("Anna", CharacterSex.FEMALE, coatStart, List.of(),
+				List.of(new LocatedObservation(ObservationKind.CLOTHING, ObservationCategory.OUTERWEAR, "green coat",
+						"Ann wore ... a green coat", coatStart, coatStart + 21, 10L, false, false, false))));
+
+		// when
+		service.extract(BOOK_ID);
+
+		// then
+		verify(characterRepository).saveAll(charactersCaptor.capture());
+		assertEquals(expectedCharacters, snapshots(charactersCaptor.getValue()));
 	}
 
 	@ParameterizedTest
@@ -254,7 +280,7 @@ class BookExtractionServiceImplTest {
 		service.extract(BOOK_ID);
 
 		// then
-		assertEquals(BookStatus.READY, book.getStatus());
+		assertEquals(BookStatus.GENERATING_CHARACTERS, book.getStatus());
 		assertEquals(expectedLanguage, book.getLanguage());
 	}
 
@@ -333,7 +359,7 @@ class BookExtractionServiceImplTest {
 		verify(extractionClient, never()).mergeCharacters(anyList());
 		verify(sceneRepository).saveAll(scenesCaptor.capture());
 		assertEquals(expectedScenes, sceneSnapshots(scenesCaptor.getValue()));
-		assertEquals(BookStatus.READY, book.getStatus());
+		assertEquals(BookStatus.GENERATING_CHARACTERS, book.getStatus());
 		assertEquals(4, book.getChunksTotal());
 		assertEquals(4, book.getChunksDone());
 	}
@@ -374,12 +400,12 @@ class BookExtractionServiceImplTest {
 		// then
 		verify(sceneRepository).saveAll(scenesCaptor.capture());
 		assertEquals(expectedScenes, sceneSnapshots(scenesCaptor.getValue()));
-		assertEquals(BookStatus.READY, book.getStatus());
+		assertEquals(BookStatus.GENERATING_CHARACTERS, book.getStatus());
 		assertEquals(6, book.getChunksDone());
 	}
 
 	@Test
-	void extract_phases_savesCharacterThenSceneStatusThenReady() {
+	void extract_phases_savesCharacterThenSceneStatusThenGeneratingCharacters() {
 		// given
 		var chapters = List.of(chapter(10L, 0, 0, TEXT.length()));
 		givenStoredBook(chapters);
@@ -393,7 +419,7 @@ class BookExtractionServiceImplTest {
 		when(sceneClient.extractScenes(prompt(1, TEXT), List.of(), List.of())).thenReturn(scenes(NO_SCENES));
 		givenEmptyWorld();
 		var expectedStatuses = List.of(BookStatus.EXTRACTING_CHARACTERS, BookStatus.EXTRACTING_CHARACTERS,
-				BookStatus.EXTRACTING_SCENES, BookStatus.EXTRACTING_SCENES, BookStatus.READY);
+				BookStatus.EXTRACTING_SCENES, BookStatus.EXTRACTING_SCENES, BookStatus.GENERATING_CHARACTERS);
 
 		// when
 		service.extract(BOOK_ID);
@@ -431,7 +457,7 @@ class BookExtractionServiceImplTest {
 		verify(clueRepository).deleteAll(oldClues);
 		verify(settingRepository).delete(oldSetting);
 		verify(characterRepository).deleteAll(oldCharacters);
-		assertEquals(BookStatus.READY, book.getStatus());
+		assertEquals(BookStatus.GENERATING_CHARACTERS, book.getStatus());
 	}
 
 	@Test
@@ -531,7 +557,7 @@ class BookExtractionServiceImplTest {
 
 	private static ExtractedObservation observation(ObservationKind kind, ObservationCategory category,
 													String description, String quote, int chapter) {
-		return new ExtractedObservation(kind, category, description, quote, chapter, false, false);
+		return new ExtractedObservation(kind, category, description, quote, chapter, false, false, false);
 	}
 
 	/**
@@ -572,7 +598,7 @@ class BookExtractionServiceImplTest {
 						character.getObservations().stream()
 								.map(o -> new LocatedObservation(o.getKind(), o.getCategory(), o.getDescription(),
 										o.getQuote(), o.getStartOffset(), o.getEndOffset(), o.getChapterId(),
-										o.isExplicitChange(), o.isInferred()))
+										o.isExplicitChange(), o.isInferred(), o.isTemporary()))
 								.toList()))
 				.toList();
 	}

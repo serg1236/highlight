@@ -7,6 +7,8 @@ import com.highlight.entity.*;
 import com.highlight.exception.ResourceNotFoundException;
 import com.highlight.repository.BookCharacterRepository;
 import com.highlight.repository.BookRepository;
+import com.highlight.repository.BookSceneRepository;
+import com.highlight.repository.CharacterPortraitRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -35,6 +37,12 @@ class CharacterQueryServiceImplTest {
 
 	@Mock
 	private BookCharacterRepository characterRepository;
+
+	@Mock
+	private CharacterPortraitRepository portraitRepository;
+
+	@Mock
+	private BookSceneRepository sceneRepository;
 
 	@InjectMocks
 	private CharacterQueryServiceImpl service;
@@ -74,6 +82,40 @@ class CharacterQueryServiceImplTest {
 				.aliases(List.of("Ann"))
 				.observations(List.of(dto(redHair), dto(coat), dto(shortHair), dto(unlocated)))
 				.build());
+
+		// when
+		var actual = service.getCharacters(BOOK_ID);
+
+		// then
+		assertEquals(expected, actual);
+	}
+
+	@Test
+	void getCharacters_readyBasePortraits_setsHighestVersionId() {
+		// given
+		var other = BookCharacter.builder().id(6L).bookId(BOOK_ID).canonicalName("Tom").build();
+		when(bookRepository.existsById(BOOK_ID)).thenReturn(true);
+		when(characterRepository.findAllByBookIdOrderByFirstOffsetAscIdAsc(BOOK_ID)).thenReturn(List.of(character,
+				other));
+		when(portraitRepository.findAllByBookIdAndStoryOffsetAndStatus(BOOK_ID, 0, PortraitStatus.READY))
+				.thenReturn(List.of(basePortrait(20L, CHARACTER_ID, 2), basePortrait(21L, CHARACTER_ID, 3),
+						basePortrait(19L, CHARACTER_ID, 1)));
+		var expected = List.of(CharacterDto.builder()
+						.id(CHARACTER_ID)
+						.canonicalName("Anna Smith")
+						.sex(CharacterSex.FEMALE)
+						.firstOffset(10)
+						.aliases(List.of("Ann"))
+						.portraitId(21L)
+						.observations(List.of(dto(redHair), dto(coat), dto(shortHair), dto(unlocated)))
+						.build(),
+				CharacterDto.builder()
+						.id(6L)
+						.canonicalName("Tom")
+						.sex(CharacterSex.UNDEFINED)
+						.aliases(List.of())
+						.observations(List.of())
+						.build());
 
 		// when
 		var actual = service.getCharacters(BOOK_ID);
@@ -167,11 +209,47 @@ class CharacterQueryServiceImplTest {
 		assertEquals(expected, actual);
 	}
 
+	@ParameterizedTest(name = "offset {0}")
+	@CsvSource({"70, 6", "99, 6", "100, 3"})
+	void getStateAt_temporaryObservation_expiresAtEndOfItsScene(int offset, Long hairId) {
+		// given
+		var wetHair = CharacterObservation.builder().id(6L).kind(ObservationKind.APPEARANCE)
+				.category(ObservationCategory.HAIR).description("hair wet from the rain").quote("her wet hair")
+				.startOffset(70).endOffset(82).chapterId(100L).temporary(true).build();
+		character.addObservation(wetHair);
+		when(characterRepository.findById(CHARACTER_ID)).thenReturn(Optional.of(character));
+		when(sceneRepository.findAllByBookIdOrderBySceneIndex(BOOK_ID)).thenReturn(List.of(
+				BookScene.builder().id(1L).bookId(BOOK_ID).sceneIndex(0).startOffset(0).endOffset(60).summary("s")
+						.build(),
+				BookScene.builder().id(2L).bookId(BOOK_ID).sceneIndex(1).startOffset(60).endOffset(100).summary("s")
+						.build()));
+		var expected = CharacterStateDto.builder()
+				.characterId(CHARACTER_ID)
+				.canonicalName("Anna Smith")
+				.sex(CharacterSex.FEMALE)
+				.offset(offset)
+				.appearance(List.of(dto(byId(hairId))))
+				.clothing(List.of(dto(coat)))
+				.role(List.of())
+				.build();
+
+		// when
+		var actual = service.getStateAt(CHARACTER_ID, offset);
+
+		// then
+		assertEquals(expected, actual);
+	}
+
 	@Test
 	void getStateAt_characterNotFound_shouldThrowException() {
 		when(characterRepository.findById(CHARACTER_ID)).thenReturn(Optional.empty());
 
 		assertThrows(ResourceNotFoundException.class, () -> service.getStateAt(CHARACTER_ID, 0));
+	}
+
+	private static CharacterPortrait basePortrait(Long id, Long characterId, int version) {
+		return CharacterPortrait.builder().id(id).bookId(BOOK_ID).characterId(characterId).kind(PortraitKind.BASE)
+				.status(PortraitStatus.READY).storyOffset(0).version(version).build();
 	}
 
 	private CharacterObservation byId(Long id) {
@@ -197,6 +275,7 @@ class CharacterQueryServiceImplTest {
 				.chapterId(observation.getChapterId())
 				.explicitChange(observation.isExplicitChange())
 				.inferred(observation.isInferred())
+				.temporary(observation.isTemporary())
 				.build();
 	}
 }

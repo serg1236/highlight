@@ -7,7 +7,11 @@ import com.highlight.entity.*;
 import com.highlight.exception.ResourceNotFoundException;
 import com.highlight.repository.BookCharacterRepository;
 import com.highlight.repository.BookRepository;
+import com.highlight.repository.BookSceneRepository;
+import com.highlight.repository.CharacterPortraitRepository;
 import com.highlight.service.CharacterQueryService;
+import com.highlight.service.support.CharacterStates;
+import com.highlight.service.support.SceneBoundaries;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,7 +19,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.function.BinaryOperator;
 import java.util.stream.Collectors;
 
 @Service
@@ -27,27 +30,32 @@ public class CharacterQueryServiceImpl implements CharacterQueryService {
 
 	private final BookCharacterRepository characterRepository;
 
+	private final CharacterPortraitRepository portraitRepository;
+
+	private final BookSceneRepository sceneRepository;
+
 	@Override
 	public List<CharacterDto> getCharacters(Long bookId) {
 		if (!bookRepository.existsById(bookId)) {
 			throw new ResourceNotFoundException("Book " + bookId + " not found");
 		}
+		var portraitIds = basePortraitIds(bookId);
 		return characterRepository.findAllByBookIdOrderByFirstOffsetAscIdAsc(bookId).stream()
-				.map(CharacterQueryServiceImpl::toDto)
+				.map(character -> toDto(character, portraitIds.get(character.getId())))
 				.toList();
 	}
 
 	/**
 	 * For each kind and category, the observation with the greatest start offset not after {@code offset} wins.
-	 * Observations whose quote could not be located have no offset and are ignored.
+	 * Observations whose quote could not be located have no offset and are ignored, and a temporary observation
+	 * no longer counts after the end of its scene.
 	 */
 	@Override
 	public CharacterStateDto getStateAt(Long characterId, int offset) {
 		var character = characterRepository.findById(characterId)
 				.orElseThrow(() -> new ResourceNotFoundException("Character " + characterId + " not found"));
-		Map<ObservationCategory, CharacterObservation> latest = character.getObservations().stream()
-				.filter(observation -> observation.getStartOffset() != null && observation.getStartOffset() <= offset)
-				.collect(Collectors.toMap(CharacterObservation::getCategory, observation -> observation, later()));
+		var scenes = SceneBoundaries.of(sceneRepository.findAllByBookIdOrderBySceneIndex(character.getBookId()));
+		var latest = CharacterStates.latestAt(character.getObservations(), scenes, offset);
 		return CharacterStateDto.builder()
 				.characterId(character.getId())
 				.canonicalName(character.getCanonicalName())
@@ -59,8 +67,15 @@ public class CharacterQueryServiceImpl implements CharacterQueryService {
 				.build();
 	}
 
-	private static BinaryOperator<CharacterObservation> later() {
-		return (first, second) -> second.getStartOffset() >= first.getStartOffset() ? second : first;
+	/**
+	 * Character id to the id of the highest READY version of their base portrait.
+	 */
+	private Map<Long, Long> basePortraitIds(Long bookId) {
+		return portraitRepository.findAllByBookIdAndStoryOffsetAndStatus(bookId, 0, PortraitStatus.READY).stream()
+				.collect(Collectors.toMap(CharacterPortrait::getCharacterId, portrait -> portrait,
+						(first, second) -> second.getVersion() > first.getVersion() ? second : first))
+				.values().stream()
+				.collect(Collectors.toMap(CharacterPortrait::getCharacterId, CharacterPortrait::getId));
 	}
 
 	private static List<ObservationDto> ofKind(Map<ObservationCategory, CharacterObservation> latest,
@@ -72,13 +87,14 @@ public class CharacterQueryServiceImpl implements CharacterQueryService {
 				.toList();
 	}
 
-	private static CharacterDto toDto(BookCharacter character) {
+	private static CharacterDto toDto(BookCharacter character, Long portraitId) {
 		return CharacterDto.builder()
 				.id(character.getId())
 				.canonicalName(character.getCanonicalName())
 				.sex(character.getSex())
 				.firstOffset(character.getFirstOffset())
 				.aliases(character.getAliases().stream().map(CharacterAlias::getAlias).toList())
+				.portraitId(portraitId)
 				.observations(character.getObservations().stream()
 						.sorted(Comparator.comparing(CharacterObservation::getStartOffset,
 								Comparator.nullsLast(Comparator.naturalOrder())))
@@ -99,6 +115,7 @@ public class CharacterQueryServiceImpl implements CharacterQueryService {
 				.chapterId(observation.getChapterId())
 				.explicitChange(observation.isExplicitChange())
 				.inferred(observation.isInferred())
+				.temporary(observation.isTemporary())
 				.build();
 	}
 }

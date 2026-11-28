@@ -52,6 +52,13 @@ public class Book {
 	@Column(nullable = false)
 	private BigDecimal costUsd = BigDecimal.ZERO;
 
+	/**
+	 * Estimated cost of generated images; {@code costUsd} covers the Claude calls only.
+	 */
+	@Builder.Default
+	@Column(nullable = false)
+	private BigDecimal imageCostUsd = BigDecimal.ZERO;
+
 	private String errorMessage;
 
 	@CreationTimestamp

@@ -2,6 +2,8 @@ package com.highlight.config;
 
 import com.anthropic.client.AnthropicClient;
 import com.anthropic.client.okhttp.AnthropicOkHttpClient;
+import com.google.genai.Client;
+import com.google.genai.types.HttpOptions;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -12,10 +14,15 @@ import java.util.concurrent.Executor;
 
 @Configuration
 @EnableAsync
-@EnableConfigurationProperties({AnthropicProperties.class, ExtractionProperties.class})
+@EnableConfigurationProperties({AnthropicProperties.class, ExtractionProperties.class, ImageProperties.class,
+		PortraitProperties.class, StorageProperties.class})
 public class AppConfig {
 
 	public static final String EXTRACTION_EXECUTOR = "extractionExecutor";
+
+	public static final String PORTRAIT_EXECUTOR = "portraitExecutor";
+
+	private static final int PORTRAIT_QUEUE_CAPACITY = 1000;
 
 	@Bean(destroyMethod = "close")
 	public AnthropicClient anthropicClient(AnthropicProperties properties) {
@@ -34,6 +41,32 @@ public class AppConfig {
 		executor.setCorePoolSize(properties.concurrentBooks());
 		executor.setMaxPoolSize(properties.concurrentBooks());
 		executor.setQueueCapacity(100);
+		executor.setWaitForTasksToCompleteOnShutdown(false);
+		executor.initialize();
+		return executor;
+	}
+
+	@Bean(destroyMethod = "close")
+	public Client geminiClient(ImageProperties properties) {
+		return Client.builder()
+				.apiKey(properties.apiKey())
+				.httpOptions(HttpOptions.builder()
+						.baseUrl(properties.baseUrl())
+						.timeout(Math.toIntExact(properties.timeout().toMillis()))
+						.build())
+				.build();
+	}
+
+	/**
+	 * Runs single portrait jobs, both the eager ones after extraction and those requested over the API.
+	 */
+	@Bean(name = PORTRAIT_EXECUTOR)
+	public Executor portraitExecutor(ImageProperties properties) {
+		var executor = new ThreadPoolTaskExecutor();
+		executor.setThreadNamePrefix("portrait-");
+		executor.setCorePoolSize(properties.parallelism());
+		executor.setMaxPoolSize(properties.parallelism());
+		executor.setQueueCapacity(PORTRAIT_QUEUE_CAPACITY);
 		executor.setWaitForTasksToCompleteOnShutdown(false);
 		executor.initialize();
 		return executor;

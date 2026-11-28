@@ -1,6 +1,7 @@
 package com.highlight.controller;
 
 import com.highlight.exception.BookParseException;
+import com.highlight.exception.ConflictException;
 import com.highlight.exception.ResourceNotFoundException;
 import com.highlight.exception.UnsupportedBookFormatException;
 import lombok.extern.slf4j.Slf4j;
@@ -23,6 +24,12 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(ResourceNotFoundException.class)
 	public ProblemDetail handleNotFound(ResourceNotFoundException e) {
 		return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+	}
+
+	@ExceptionHandler(ConflictException.class)
+	public ProblemDetail handleConflict(ConflictException e) {
+		log.warn("Rejected request: {}", e.getMessage());
+		return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
 	}
 
 	@ExceptionHandler(MaxUploadSizeExceededException.class)

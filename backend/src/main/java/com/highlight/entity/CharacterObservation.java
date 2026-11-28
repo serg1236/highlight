@@ -53,4 +53,9 @@ public class CharacterObservation {
 	 * True when the quote implies the fact rather than stating it (only AGE and ROLE observations).
 	 */
 	private boolean inferred;
+
+	/**
+	 * True for a passing state such as an injury, blood or torn clothes; it lasts until the end of its scene.
+	 */
+	private boolean temporary;
 }

@@ -8,5 +8,5 @@ import com.highlight.entity.ObservationKind;
  */
 public record LocatedObservation(ObservationKind kind, ObservationCategory category, String description, String quote,
 								 Integer startOffset, Integer endOffset, Long chapterId, boolean explicitChange,
-								 boolean inferred) {
+								 boolean inferred, boolean temporary) {
 }

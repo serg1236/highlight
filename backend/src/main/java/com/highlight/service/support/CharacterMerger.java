@@ -105,6 +105,7 @@ public class CharacterMerger {
 				.chapterId(observation.chapterId())
 				.explicitChange(observation.explicitChange())
 				.inferred(observation.inferred())
+				.temporary(observation.temporary())
 				.build();
 	}
 

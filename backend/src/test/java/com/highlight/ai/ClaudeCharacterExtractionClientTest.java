@@ -60,15 +60,19 @@ class ClaudeCharacterExtractionClientTest {
 		var json = """
 				{"language":"en","characters":[{"name":"Elizabeth Bennet","aliases":["Lizzy"],"sex":"FEMALE","observations":[
 				{"kind":"APPEARANCE","category":"EYES","description":"fine dark eyes",
-				"quote":"her fine eyes","chapter":6,"explicitChange":false,"inferred":false},
+				"quote":"her fine eyes","chapter":6,"explicitChange":false,"inferred":false,"temporary":false},
 				{"kind":"ROLE","category":"SOCIAL_CLASS","description":"daughter of a country gentleman",
-				"quote":"a gentleman's daughter","chapter":6,"explicitChange":false,"inferred":true}]}]}""";
+				"quote":"a gentleman's daughter","chapter":6,"explicitChange":false,"inferred":true,"temporary":false},
+				{"kind":"CLOTHING","category":"BOTTOM","description":"petticoat hem deep in mud",
+				"quote":"six inches deep in mud","chapter":6,"explicitChange":false,"inferred":false,"temporary":true}]}]}""";
 		stubMessage("end_turn", json, 1200, 340);
 		var expected = new ExtractionResponse<>(new ChunkExtraction("en", List.of(new ExtractedCharacter(
 				"Elizabeth Bennet", List.of("Lizzy"), CharacterSex.FEMALE, List.of(new ExtractedObservation(ObservationKind.APPEARANCE,
-						ObservationCategory.EYES, "fine dark eyes", "her fine eyes", 6, false, false),
+						ObservationCategory.EYES, "fine dark eyes", "her fine eyes", 6, false, false, false),
 				new ExtractedObservation(ObservationKind.ROLE, ObservationCategory.SOCIAL_CLASS,
-						"daughter of a country gentleman", "a gentleman's daughter", 6, false, true))))),
+						"daughter of a country gentleman", "a gentleman's daughter", 6, false, true, false),
+				new ExtractedObservation(ObservationKind.CLOTHING, ObservationCategory.BOTTOM,
+						"petticoat hem deep in mud", "six inches deep in mud", 6, false, false, true))))),
 				new TokenUsage(1200, 340));
 
 		// when

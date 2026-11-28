@@ -32,4 +32,6 @@ public class ObservationDto {
 	private boolean explicitChange;
 
 	private boolean inferred;
+
+	private boolean temporary;
 }

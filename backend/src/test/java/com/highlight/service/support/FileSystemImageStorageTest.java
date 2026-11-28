@@ -1,0 +1,110 @@
+package com.highlight.service.support;
+
+import com.highlight.config.StorageProperties;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class FileSystemImageStorageTest {
+
+	private static final byte[] IMAGE = "image".getBytes(StandardCharsets.UTF_8);
+
+	@TempDir
+	private Path root;
+
+	private FileSystemImageStorage storage;
+
+	@BeforeEach
+	void setUp() {
+		storage = new FileSystemImageStorage(new StorageProperties(root.resolve("images").toString()));
+	}
+
+	@ParameterizedTest
+	@CsvSource({"image/png, char_7_2_0.png", "image/jpeg, char_7_2_0.jpg", "image/webp, char_7_2_0.webp"})
+	void store_writesFileNamedAfterSlotIntoBookFolder(String mimeType, String expectedName) throws Exception {
+		// when
+		var fileName = storage.store(3L, 7L, 2, 0, IMAGE, mimeType);
+
+		// then
+		assertEquals(expectedName, fileName);
+		var bookFolder = root.resolve("images").resolve("book3");
+		assertArrayEquals(IMAGE, Files.readAllBytes(bookFolder.resolve(expectedName)));
+		try (var files = Files.list(bookFolder)) {
+			assertEquals(List.of(bookFolder.resolve(expectedName)), files.toList());
+		}
+	}
+
+	@Test
+	void store_existingName_replacesFile() {
+		// given
+		storage.store(3L, 7L, 1, 120, "old".getBytes(StandardCharsets.UTF_8), "image/png");
+
+		// when
+		var fileName = storage.store(3L, 7L, 1, 120, IMAGE, "image/png");
+
+		// then
+		assertArrayEquals(IMAGE, storage.read(3L, fileName));
+	}
+
+	@Test
+	void store_unsupportedType_shouldThrowException() {
+		assertThrows(IllegalArgumentException.class, () -> storage.store(3L, 7L, 1, 0, IMAGE, "image/gif"));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"../book4/char_1_1_0.png", "char_1_1_0.exe", "secret.txt"})
+	void read_invalidName_shouldThrowException(String fileName) {
+		assertThrows(IllegalArgumentException.class, () -> storage.read(3L, fileName));
+	}
+
+	@Test
+	void delete_removesOnlyThatFile() {
+		// given
+		var kept = storage.store(3L, 7L, 1, 0, IMAGE, "image/png");
+		var removed = storage.store(3L, 7L, 2, 0, IMAGE, "image/png");
+
+		// when
+		storage.delete(3L, removed);
+
+		// then
+		assertTrue(Files.exists(root.resolve("images/book3").resolve(kept)));
+		assertFalse(Files.exists(root.resolve("images/book3").resolve(removed)));
+	}
+
+	@Test
+	void deleteBook_removesFolderAndKeepsOtherBooks() {
+		// given
+		storage.store(3L, 7L, 1, 0, IMAGE, "image/png");
+		var other = storage.store(4L, 8L, 1, 0, IMAGE, "image/png");
+
+		// when
+		storage.deleteBook(3L);
+
+		// then
+		assertFalse(Files.exists(root.resolve("images/book3")));
+		assertArrayEquals(IMAGE, storage.read(4L, other));
+	}
+
+	@Test
+	void deleteBook_missingFolder_doesNothing() {
+		assertDoesNotThrow(() -> storage.deleteBook(99L));
+	}
+
+	@Test
+	void constructor_rootIsFile_shouldThrowException() throws Exception {
+		var file = Files.writeString(root.resolve("not-a-folder"), "x");
+
+		assertThrows(IllegalStateException.class,
+				() -> new FileSystemImageStorage(new StorageProperties(file.toString())));
+	}
+}

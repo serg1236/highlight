@@ -44,6 +44,8 @@ public class BookDto {
 
 	private BigDecimal costUsd;
 
+	private BigDecimal imageCostUsd;
+
 	private String errorMessage;
 
 	private Instant createdAt;

@@ -6,7 +6,8 @@ package com.highlight.service;
 public interface BookExtractionService {
 
 	/**
-	 * Runs the whole extraction, replacing earlier results. Never throws: failures set the book to FAILED.
+	 * Runs the whole extraction, replacing earlier results, and leaves the book in {@code GENERATING_CHARACTERS}.
+	 * Never throws: failures set the book to FAILED.
 	 */
 	void extract(Long bookId);
 }

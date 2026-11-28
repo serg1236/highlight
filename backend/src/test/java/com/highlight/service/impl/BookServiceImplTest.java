@@ -2,6 +2,7 @@ package com.highlight.service.impl;
 
 import com.highlight.dto.BookDto;
 import com.highlight.entity.*;
+import com.highlight.event.BookDeletedEvent;
 import com.highlight.event.BookUploadedEvent;
 import com.highlight.exception.BookParseException;
 import com.highlight.exception.ResourceNotFoundException;
@@ -98,6 +99,7 @@ class BookServiceImplTest {
 				.charCount(text.length())
 				.chapterCount(1)
 				.costUsd(BigDecimal.ZERO)
+				.imageCostUsd(BigDecimal.ZERO)
 				.build();
 
 		// when
@@ -176,14 +178,14 @@ class BookServiceImplTest {
 		var book = Book.builder().id(BOOK_ID).title("T").author("A").originalFilename("t.fb2")
 				.format(BookFormat.FB2).language("uk").status(BookStatus.EXTRACTING_CHARACTERS).charCount(500)
 				.chunksTotal(3).chunksDone(1).inputTokens(1000).outputTokens(200).costUsd(new BigDecimal("0.000200"))
-				.errorMessage(null).createdAt(created).updatedAt(created).build();
+				.imageCostUsd(new BigDecimal("0.040000")).errorMessage(null).createdAt(created).updatedAt(created).build();
 		when(bookRepository.findById(BOOK_ID)).thenReturn(Optional.of(book));
 		when(chapterRepository.findAllByBookIdOrderByChapterIndex(BOOK_ID))
 				.thenReturn(List.of(new BookChapter(), new BookChapter()));
 		var expected = BookDto.builder().id(BOOK_ID).title("T").author("A").originalFilename("t.fb2")
 				.format(BookFormat.FB2).language("uk").status(BookStatus.EXTRACTING_CHARACTERS).charCount(500)
 				.chapterCount(2).chunksTotal(3).chunksDone(1).inputTokens(1000).outputTokens(200).costUsd(new BigDecimal("0.000200"))
-				.createdAt(created).updatedAt(created).build();
+				.imageCostUsd(new BigDecimal("0.040000")).createdAt(created).updatedAt(created).build();
 
 		// when
 		var actual = service.getBook(BOOK_ID);
@@ -207,7 +209,7 @@ class BookServiceImplTest {
 		when(bookRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(book));
 		when(chapterRepository.findAllByBookIdOrderByChapterIndex(BOOK_ID)).thenReturn(List.of());
 		var expected = List.of(BookDto.builder().id(BOOK_ID).title("T").originalFilename("t.txt")
-				.format(BookFormat.TXT).status(BookStatus.READY).costUsd(BigDecimal.ZERO).build());
+				.format(BookFormat.TXT).status(BookStatus.READY).costUsd(BigDecimal.ZERO).imageCostUsd(BigDecimal.ZERO).build());
 
 		// when
 		var actual = service.listBooks();
@@ -217,12 +219,13 @@ class BookServiceImplTest {
 	}
 
 	@Test
-	void deleteBook_existing_deletes() {
+	void deleteBook_existing_deletesAndPublishesEvent() {
 		when(bookRepository.existsById(BOOK_ID)).thenReturn(true);
 
 		service.deleteBook(BOOK_ID);
 
 		verify(bookRepository).deleteById(BOOK_ID);
+		verify(eventPublisher).publishEvent(new BookDeletedEvent(BOOK_ID));
 	}
 
 	@Test

@@ -24,5 +24,10 @@ public class CharacterDto {
 
 	private List<String> aliases;
 
+	/**
+	 * Highest READY version of the base portrait; null while the character has none.
+	 */
+	private Long portraitId;
+
 	private List<ObservationDto> observations;
 }

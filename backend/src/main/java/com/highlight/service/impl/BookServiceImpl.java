@@ -2,6 +2,7 @@ package com.highlight.service.impl;
 
 import com.highlight.dto.BookDto;
 import com.highlight.entity.*;
+import com.highlight.event.BookDeletedEvent;
 import com.highlight.event.BookUploadedEvent;
 import com.highlight.exception.BookParseException;
 import com.highlight.exception.ResourceNotFoundException;
@@ -97,6 +98,7 @@ public class BookServiceImpl implements BookService {
 			throw new ResourceNotFoundException("Book " + bookId + " not found");
 		}
 		bookRepository.deleteById(bookId);
+		eventPublisher.publishEvent(new BookDeletedEvent(bookId));
 		log.info("Book deleted: bookId={}", bookId);
 	}
 
@@ -155,6 +157,7 @@ public class BookServiceImpl implements BookService {
 				.inputTokens(book.getInputTokens())
 				.outputTokens(book.getOutputTokens())
 				.costUsd(book.getCostUsd())
+				.imageCostUsd(book.getImageCostUsd())
 				.errorMessage(book.getErrorMessage())
 				.createdAt(book.getCreatedAt())
 				.updatedAt(book.getUpdatedAt())

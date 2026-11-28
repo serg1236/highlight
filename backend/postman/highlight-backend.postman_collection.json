@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "highlight-backend",
-    "description": "Book upload and extraction API: characters, scenes, locations and world setting.\n\nTypical flow: Upload book → poll Get book until status is READY (or FAILED) → List characters → Get character state at offset → List scenes / List locations / Get setting.\n\nUpload stores the new book id in `bookId`; List characters stores the first character's id in `characterId`.",
+    "description": "Book upload and extraction API: characters, scenes, locations, world setting and character portraits.\n\nTypical flow: Upload book → poll Get book until status is GENERATING_CHARACTERS or READY (or FAILED) → List characters → Get character state at offset → List scenes / List locations / Get setting → List portraits / Request portrait → Edit portrait → Get portrait image.\n\nUpload stores the new book id in `bookId`; List characters stores the first character's id in `characterId` (and its `portraitId` when it has one); List portraits, Request portrait and Edit portrait store the returned portrait id in `portraitId`.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -20,6 +20,14 @@
     {
       "key": "offset",
       "value": "0"
+    },
+    {
+      "key": "portraitId",
+      "value": "1"
+    },
+    {
+      "key": "editPrompt",
+      "value": "give her a straw bonnet"
     }
   ],
   "item": [
@@ -103,7 +111,7 @@
                 "{{bookId}}"
               ]
             },
-            "description": "Status (UPLOADED, EXTRACTING_CHARACTERS, EXTRACTING_SCENES, READY, FAILED), progress (chunksDone/chunksTotal), token usage and costUsd. Poll this after upload.\n\nErrors: 404 for an unknown id."
+            "description": "Status (UPLOADED, EXTRACTING_CHARACTERS, EXTRACTING_SCENES, GENERATING_CHARACTERS, READY, FAILED), progress (chunksDone/chunksTotal), token usage, costUsd (Claude calls) and imageCostUsd (image calls). Poll this after upload. Extracted data is complete from GENERATING_CHARACTERS on; the book becomes READY once the eager base portraits have finished.\n\nErrors: 404 for an unknown id."
           }
         },
         {
@@ -122,7 +130,7 @@
                 "{{bookId}}"
               ]
             },
-            "description": "Deletes the book with its text, chapters and characters. Returns 204.\n\nErrors: 404 for an unknown id."
+            "description": "Deletes the book with everything extracted from it, including its portraits and their image files. Returns 204.\n\nErrors: 404 for an unknown id."
           }
         }
       ]
@@ -142,6 +150,9 @@
                   "const characters = pm.response.code === 200 ? pm.response.json() : [];",
                   "if (characters.length > 0) {",
                   "    pm.collectionVariables.set('characterId', characters[0].id);",
+                  "    if (characters[0].portraitId) {",
+                  "        pm.collectionVariables.set('portraitId', characters[0].portraitId);",
+                  "    }",
                   "}"
                 ]
               }
@@ -162,7 +173,7 @@
                 "characters"
               ]
             },
-            "description": "Characters of the book ordered by first appearance, each with aliases and appearance/clothing observations (description, verbatim quote, startOffset/endOffset, chapterId, explicitChange).\n\nErrors: 404 for an unknown book id."
+            "description": "Characters of the book ordered by first appearance, each with sex, firstOffset, aliases, portraitId (newest READY base portrait, null while there is none) and appearance/clothing/role observations (kind, category, description, verbatim quote, startOffset/endOffset, chapterId, explicitChange, inferred, temporary).\n\nErrors: 404 for an unknown book id."
           }
         },
         {
@@ -189,7 +200,7 @@
                 }
               ]
             },
-            "description": "Latest appearance and clothing observation per category at or before the offset. Observations without a located quote are ignored.\n\nErrors: 400 for a missing or negative offset, 404 for an unknown character id."
+            "description": "Latest appearance, clothing and role observation per category at or before the offset, with the character's canonicalName and sex. Observations without a located quote are ignored.\n\nErrors: 400 for a missing or negative offset, 404 for an unknown character id."
           }
         }
       ]
@@ -262,6 +273,190 @@
               ]
             },
             "description": "World setting (realism, genre, period with CITED/INFERRED source, region, technology, clothing norms, architecture, visual mood, promptLine for image prompts) and the cited clues it was built from.\n\nErrors: 404 for an unknown book or while the setting has not been extracted yet."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Portraits",
+      "item": [
+        {
+          "name": "List portraits",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const portraits = pm.response.code === 200 ? pm.response.json() : [];",
+                  "const ready = portraits.filter(p => p.status === 'READY');",
+                  "if (ready.length > 0) {",
+                  "    pm.collectionVariables.set('portraitId', ready[ready.length - 1].id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/characters/{{characterId}}/portraits",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "characters",
+                "{{characterId}}",
+                "portraits"
+              ]
+            },
+            "description": "Every version of every portrait of the character: kind (BASE, LOOK, EDIT), status (PENDING, GENERATING, READY, FAILED), storyOffset (0 for the base), version, parentId, description, userPrompt, invented, model, costUsd, errorMessage and imageUrl (null until READY). Poll this after a 202 from Request portrait or Edit portrait. Stores the last READY portrait id in `portraitId`.\n\nErrors: 404 for an unknown character id."
+          }
+        },
+        {
+          "name": "Request base portrait",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 or 202', () => pm.expect(pm.response.code).to.be.oneOf([200, 202]));",
+                  "if ([200, 202].includes(pm.response.code)) {",
+                  "    pm.collectionVariables.set('portraitId', pm.response.json().id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/characters/{{characterId}}/portraits",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "characters",
+                "{{characterId}}",
+                "portraits"
+              ]
+            },
+            "description": "Returns the character's base portrait: 200 when it exists, 202 with a queued portrait while it is being generated.\n\nErrors: 404 for an unknown character id, 409 when the book is not GENERATING_CHARACTERS or READY."
+          }
+        },
+        {
+          "name": "Request portrait at offset",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 or 202', () => pm.expect(pm.response.code).to.be.oneOf([200, 202]));",
+                  "if ([200, 202].includes(pm.response.code)) {",
+                  "    pm.collectionVariables.set('portraitId', pm.response.json().id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/characters/{{characterId}}/portraits?offset={{offset}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "characters",
+                "{{characterId}}",
+                "portraits"
+              ],
+              "query": [
+                {
+                  "key": "offset",
+                  "value": "{{offset}}",
+                  "description": "Character offset in the book text (>= 0). Omit for the base portrait."
+                }
+              ]
+            },
+            "description": "Returns the portrait that shows the character's appearance and outfit at the offset: 200 when it exists (the base portrait when nothing changed since it), 202 with a queued LOOK portrait otherwise. A missing base portrait is generated first.\n\nErrors: 400 for a negative offset, 404 for an unknown character id, 409 when the book is not GENERATING_CHARACTERS or READY, or while the base portrait is still being generated."
+          }
+        },
+        {
+          "name": "Edit portrait",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 202', () => pm.expect(pm.response.code).to.be.oneOf([202]));",
+                  "if ([202].includes(pm.response.code)) {",
+                  "    pm.collectionVariables.set('portraitId', pm.response.json().id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"prompt\": \"{{editPrompt}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/portraits/{{portraitId}}/edits",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "portraits",
+                "{{portraitId}}",
+                "edits"
+              ]
+            },
+            "description": "Queues the next version of the portrait's slot, edited from that portrait following the prompt (required, at most 500 characters). Returns 202 with the new EDIT portrait; poll List portraits until it is READY.\n\nErrors: 400 for a blank or too long prompt, 404 for an unknown portrait id, 409 when the portrait is not READY or the book is not GENERATING_CHARACTERS or READY."
+          }
+        },
+        {
+          "name": "Get portrait image",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/portraits/{{portraitId}}/image",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "portraits",
+                "{{portraitId}}",
+                "image"
+              ]
+            },
+            "description": "Image bytes of a READY portrait with its image content type and `Cache-Control: max-age=31536000, public, immutable` (an edit is a new portrait with its own id).\n\nErrors: 404 for an unknown portrait id or until the portrait is READY."
           }
         }
       ]
