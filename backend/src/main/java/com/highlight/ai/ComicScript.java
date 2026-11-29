@@ -1,32 +1,45 @@
 package com.highlight.ai;
 
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
+import com.highlight.entity.CameraFacing;
 import com.highlight.entity.PanelAspect;
 import com.highlight.entity.PanelShot;
 
 import java.util.List;
 
 /**
- * Structured output of the script call: the empty location, the panels in reading order, and the continuity sheet
- * that keeps every panel consistent: where the fixed objects of the location are, and how each visible cast member
- * looks in this scene.
+ * Structured output of the script call: the empty locations the panels play in, the panels in reading order, and how
+ * each visible cast member looks in this scene. Each panel names its location and the side its camera faces, so it is
+ * drawn over the background plate of that view.
  */
 public record ComicScript(
-		@JsonPropertyDescription("The scene's location with no people in it, at most 60 words of English: "
-								 + "architecture, furniture, objects, light for the time of day, weather. No names")
-		String backgroundDescription,
+		@JsonPropertyDescription("The places the panels play in, at most 3, in order of first appearance; the "
+								 + "scene's location first")
+		List<Location> locations,
 		@JsonPropertyDescription("Panels in reading order")
 		List<Panel> panels,
-		@JsonPropertyDescription("Up to 8 fixed objects of the location with where they are, in English, e.g. "
-								 + "'window: left wall', 'four-poster bed: back wall, centre'. No names")
-		List<String> roomLayout,
 		@JsonPropertyDescription("How each named cast member who is visible in any panel looks in this scene, one "
 								 + "entry per cast member")
 		List<CastLook> cast) {
 
+	public record Location(
+			@JsonPropertyDescription("Short English name of the place, e.g. 'bedroom', 'corridor'. No names of "
+									 + "people")
+			String name,
+			@JsonPropertyDescription("The place with no people in it, at most 60 words of English: architecture, "
+									 + "furniture, objects, light for the time of day, weather. No names")
+			String description,
+			@JsonPropertyDescription("Up to 8 fixed objects of the place with the side they are on, seen from its "
+									 + "establishing view, in English, e.g. 'window: left wall', 'door: front wall'. "
+									 + "No names")
+			List<String> roomLayout) {
+	}
+
 	public record Panel(
 			PanelShot shot,
 			PanelAspect aspect,
+			@JsonPropertyDescription("Index of the panel's place in locations, from 0")
+			Integer location,
 			@JsonPropertyDescription("Named cast members visible in the panel, at most 3; empty when none")
 			List<Figure> characters,
 			@JsonPropertyDescription("What the panel shows, in English: placement, action, camera angle, light. "
@@ -41,9 +54,9 @@ public record ComicScript(
 			@JsonPropertyDescription("One sentence of the scene text that the panel shows, copied character for "
 									 + "character")
 			String sourceQuote,
-			@JsonPropertyDescription("Which wall or side of the location the camera looks at, named as in "
-									 + "roomLayout, e.g. 'right wall (fireplace)'")
-			String cameraFacing) {
+			@JsonPropertyDescription("Which side of the place the camera looks at: BACK is what the establishing view "
+									 + "faces, FRONT the side behind it (a reverse shot), LEFT and RIGHT the sides")
+			CameraFacing cameraFacing) {
 	}
 
 	public record Figure(

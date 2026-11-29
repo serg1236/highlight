@@ -20,7 +20,7 @@ public class ComicController {
 
 	/**
 	 * A panel image never changes, because regenerating a panel adds a new image with its own id; a comic's
-	 * background is drawn once.
+	 * background plates are drawn once.
 	 */
 	private static final CacheControl IMAGE_CACHE = CacheControl.maxAge(Duration.ofDays(365)).cachePublic()
 			.immutable();
@@ -69,9 +69,40 @@ public class ComicController {
 		return ResponseEntity.status(HttpStatus.ACCEPTED).body(comicService.regeneratePanel(panelId, prompt));
 	}
 
+	/**
+	 * Saves the reader's bubbles of a panel image; send every bubble each time, on pointer release or text blur.
+	 */
+	@PutMapping("/panel-images/{imageId}/bubbles")
+	public ComicPanelImageDto saveBubbles(@PathVariable Long imageId, @Valid @RequestBody BubblesRequest request) {
+		return comicService.saveBubbles(imageId, request.getBubbles());
+	}
+
+	/**
+	 * Saves the reader's caption lines of a panel image without a bubble area; send every line each time.
+	 */
+	@PutMapping("/panel-images/{imageId}/captions")
+	public ComicPanelImageDto saveCaptions(@PathVariable Long imageId, @Valid @RequestBody CaptionsRequest request) {
+		return comicService.saveCaptions(imageId, request.getCaptions());
+	}
+
+	@DeleteMapping("/panel-images/{imageId}/lettering")
+	public ResponseEntity<Void> resetLettering(@PathVariable Long imageId) {
+		comicService.resetLettering(imageId);
+		return ResponseEntity.noContent().build();
+	}
+
 	@GetMapping("/comics/{comicId}/background")
 	public ResponseEntity<byte[]> getBackground(@PathVariable Long comicId) {
 		var image = comicService.getBackground(comicId);
+		return ResponseEntity.ok()
+				.contentType(MediaType.parseMediaType(image.mimeType()))
+				.cacheControl(IMAGE_CACHE)
+				.body(image.bytes());
+	}
+
+	@GetMapping("/comic-backgrounds/{backgroundId}")
+	public ResponseEntity<byte[]> getBackgroundImage(@PathVariable Long backgroundId) {
+		var image = comicService.getBackgroundImage(backgroundId);
 		return ResponseEntity.ok()
 				.contentType(MediaType.parseMediaType(image.mimeType()))
 				.cacheControl(IMAGE_CACHE)

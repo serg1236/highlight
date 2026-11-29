@@ -19,7 +19,8 @@ import java.util.Optional;
  * Comic generation settings ({@code highlight.comic.*}). The script is written by {@code scriptModel}, priced with
  * {@code scriptPricing}; the scene is picked from a prompt by the extraction model at {@code selectionEffort}.
  * {@code contextChars} of book text before and after the scene are sent with it, and {@code concurrentComics}
- * comics are generated at once. Comic images are drawn by {@code image.model}; a redraw may pick any of
+ * comics are generated at once. A comic draws at most {@code maxBackgrounds} empty-location plates, one per view
+ * (a location seen from one side) its panels need. Comic images are drawn by {@code image.model}; a redraw may pick any of
  * {@code image.models}, each priced on its own. {@code review} checks every drawn panel and fixes or redraws it.
  */
 @Validated
@@ -31,6 +32,7 @@ public record ComicProperties(
 		@Valid @NotNull AnthropicProperties.Pricing scriptPricing,
 		@PositiveOrZero int contextChars,
 		@Positive int concurrentComics,
+		@Min(1) @Max(4) int maxBackgrounds,
 		@Valid @NotNull Image image,
 		@Valid @NotNull Review review) {
 

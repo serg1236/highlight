@@ -148,7 +148,7 @@ class ComicControllerTest {
 	void redraw_withAndWithoutModel_accepted() throws Exception {
 		// given
 		var redrawn = ComicDto.builder().id(101L).bookId(1L).sceneId(10L).status(ComicStatus.PENDING)
-				.imageModel("gemini-3-pro-image").sourceComicId(100L).backgroundStatus(ImageStatus.PENDING)
+				.imageModel("gemini-3-pro-image").sourceComicId(100L).backgrounds(List.of())
 				.costUsd(BigDecimal.ZERO).imageCostUsd(BigDecimal.ZERO).build();
 		when(comicService.redraw(100L, "gemini-3-pro-image")).thenReturn(redrawn);
 		when(comicService.redraw(100L, null)).thenReturn(redrawn);
@@ -218,6 +218,108 @@ class ComicControllerTest {
 	}
 
 	@Test
+	void saveBubbles_ok() throws Exception {
+		// given
+		var bubble = BubbleDto.builder().lineIndex(0).text("She is tolerable.").x(0.1).y(0.05).width(0.4).tailX(0.3)
+				.tailY(0.6).seed(1.5).build();
+		var saved = ComicPanelImageDto.builder().id(501L).panelId(200L).version(1).status(ImageStatus.READY)
+				.costUsd(BigDecimal.ZERO).imageUrl("/api/panel-images/501").bubbles(List.of(bubble)).build();
+		when(comicService.saveBubbles(501L, List.of(bubble))).thenReturn(saved);
+
+		// when / then
+		mockMvc.perform(put("/api/panel-images/501/bubbles").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"bubbles\":[{\"lineIndex\":0,\"text\":\"She is tolerable.\",\"x\":0.1,\"y\":0.05,"
+								 + "\"width\":0.4,\"height\":null,\"tailX\":0.3,\"tailY\":0.6,\"seed\":1.5}]}"))
+				.andExpect(status().isOk())
+				.andExpect(content().json(JSON.writeValueAsString(saved), JsonCompareMode.STRICT));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {
+			"{}",
+			"{\"bubbles\":[null]}",
+			"{\"bubbles\":[{\"lineIndex\":0,\"text\":\" \",\"x\":0.1,\"y\":0.1,\"width\":0.4,\"tailX\":0.3,\"tailY\":0.6,\"seed\":1}]}",
+			"{\"bubbles\":[{\"lineIndex\":0,\"text\":\"a\",\"x\":1.2,\"y\":0.1,\"width\":0.4,\"tailX\":0.3,\"tailY\":0.6,\"seed\":1}]}",
+			"{\"bubbles\":[{\"lineIndex\":0,\"text\":\"a\",\"x\":0.1,\"y\":-0.1,\"width\":0.4,\"tailX\":0.3,\"tailY\":0.6,\"seed\":1}]}",
+			"{\"bubbles\":[{\"lineIndex\":0,\"text\":\"a\",\"x\":0.1,\"y\":0.1,\"width\":0,\"tailX\":0.3,\"tailY\":0.6,\"seed\":1}]}",
+			"{\"bubbles\":[{\"lineIndex\":0,\"text\":\"a\",\"x\":0.1,\"y\":0.1,\"width\":0.4,\"height\":1.5,\"tailX\":0.3,\"tailY\":0.6,\"seed\":1}]}",
+			"{\"bubbles\":[{\"lineIndex\":0,\"text\":\"a\",\"x\":0.1,\"y\":0.1,\"width\":0.4,\"tailY\":0.6,\"seed\":1}]}",
+			"{\"bubbles\":[{\"lineIndex\":0,\"text\":\"a\",\"x\":0.1,\"y\":0.1,\"width\":0.4,\"tailX\":0.3,\"tailY\":0.6}]}"})
+	void saveBubbles_invalidRequest_badRequest(String body) throws Exception {
+		mockMvc.perform(put("/api/panel-images/501/bubbles").contentType(MediaType.APPLICATION_JSON).content(body))
+				.andExpect(status().isBadRequest());
+
+		verify(comicService, never()).saveBubbles(anyLong(), any());
+	}
+
+	@Test
+	void saveBubbles_textTooLong_badRequest() throws Exception {
+		mockMvc.perform(put("/api/panel-images/501/bubbles").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"bubbles\":[{\"lineIndex\":0,\"text\":\"" + "x".repeat(2001) + "\",\"x\":0.1,"
+								 + "\"y\":0.1,\"width\":0.4,\"tailX\":0.3,\"tailY\":0.6,\"seed\":1}]}"))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void saveBubbles_serviceRejects_mapsToStatus() throws Exception {
+		// given
+		when(comicService.saveBubbles(501L, List.of())).thenThrow(new InvalidRequestException("one per line"));
+		when(comicService.saveBubbles(502L, List.of())).thenThrow(new ConflictException("Panel image 502 is PENDING"));
+		when(comicService.saveBubbles(9L, List.of())).thenThrow(new ResourceNotFoundException("not found"));
+
+		// when / then
+		mockMvc.perform(put("/api/panel-images/501/bubbles").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"bubbles\":[]}"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value("one per line"));
+		mockMvc.perform(put("/api/panel-images/502/bubbles").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"bubbles\":[]}")).andExpect(status().isConflict());
+		mockMvc.perform(put("/api/panel-images/9/bubbles").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"bubbles\":[]}")).andExpect(status().isNotFound());
+	}
+
+	@Test
+	void saveCaptions_ok() throws Exception {
+		// given
+		var caption = CaptionDto.builder().lineIndex(0).text("Tolerable.").build();
+		var saved = ComicPanelImageDto.builder().id(501L).panelId(200L).version(1).status(ImageStatus.READY)
+				.costUsd(BigDecimal.ZERO).imageUrl("/api/panel-images/501").captions(List.of(caption)).build();
+		when(comicService.saveCaptions(501L, List.of(caption))).thenReturn(saved);
+
+		// when / then
+		mockMvc.perform(put("/api/panel-images/501/captions").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"captions\":[{\"lineIndex\":0,\"text\":\"Tolerable.\"}]}"))
+				.andExpect(status().isOk())
+				.andExpect(content().json(JSON.writeValueAsString(saved), JsonCompareMode.STRICT));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"{}", "{\"captions\":[null]}", "{\"captions\":[{\"lineIndex\":0,\"text\":\"\"}]}",
+			"{\"captions\":[{\"lineIndex\":0}]}"})
+	void saveCaptions_invalidRequest_badRequest(String body) throws Exception {
+		mockMvc.perform(put("/api/panel-images/501/captions").contentType(MediaType.APPLICATION_JSON).content(body))
+				.andExpect(status().isBadRequest());
+
+		verify(comicService, never()).saveCaptions(anyLong(), any());
+	}
+
+	@Test
+	void resetLettering_noContent() throws Exception {
+		mockMvc.perform(delete("/api/panel-images/501/lettering")).andExpect(status().isNoContent());
+
+		verify(comicService).resetLettering(501L);
+	}
+
+	@Test
+	void resetLettering_unknownImage_notFound() throws Exception {
+		// given
+		doThrow(new ResourceNotFoundException("Panel image 9 not found")).when(comicService).resetLettering(9L);
+
+		// when / then
+		mockMvc.perform(delete("/api/panel-images/9/lettering")).andExpect(status().isNotFound());
+	}
+
+	@Test
 	void getPanelImage_returnsBytesWithImmutableCache() throws Exception {
 		// given
 		var bytes = "png".getBytes(StandardCharsets.UTF_8);
@@ -253,9 +355,32 @@ class ComicControllerTest {
 				.andExpect(content().bytes(bytes));
 	}
 
+	@Test
+	void getBackgroundImage_returnsCachedBytes() throws Exception {
+		// given
+		var bytes = "front".getBytes(StandardCharsets.UTF_8);
+		when(comicService.getBackgroundImage(700L)).thenReturn(new ComicImage(bytes, "image/png"));
+
+		// when / then
+		mockMvc.perform(get("/api/comic-backgrounds/700"))
+				.andExpect(status().isOk())
+				.andExpect(content().contentType("image/png"))
+				.andExpect(header().string("Cache-Control", "max-age=31536000, public, immutable"))
+				.andExpect(content().bytes(bytes));
+	}
+
+	@Test
+	void getBackgroundImage_notReady_notFound() throws Exception {
+		// given
+		when(comicService.getBackgroundImage(700L)).thenThrow(new ResourceNotFoundException("no image"));
+
+		// when / then
+		mockMvc.perform(get("/api/comic-backgrounds/700")).andExpect(status().isNotFound());
+	}
+
 	private static ComicDto comic() {
 		return ComicDto.builder().id(100L).bookId(1L).sceneId(10L).status(ComicStatus.PENDING)
-				.backgroundStatus(ImageStatus.PENDING).costUsd(BigDecimal.ZERO).imageCostUsd(BigDecimal.ZERO).build();
+				.backgrounds(List.of()).costUsd(BigDecimal.ZERO).imageCostUsd(BigDecimal.ZERO).build();
 	}
 
 	@Configuration

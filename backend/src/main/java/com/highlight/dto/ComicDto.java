@@ -1,7 +1,6 @@
 package com.highlight.dto;
 
 import com.highlight.entity.ComicStatus;
-import com.highlight.entity.ImageStatus;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -40,17 +39,18 @@ public class ComicDto {
 	 */
 	private Long sourceComicId;
 
-	private String backgroundDescription;
-
 	/**
-	 * Where the fixed objects of the location are, which every panel keeps; null when the script gave none.
+	 * The places the panels play in, in index order; null in comic lists.
 	 */
-	private String roomLayout;
-
-	private ImageStatus backgroundStatus;
+	private List<ComicLocationDto> locations;
 
 	/**
-	 * Path of the background image; null until it is READY.
+	 * The empty plates, one per view the panels need, primaries first.
+	 */
+	private List<ComicBackgroundDto> backgrounds;
+
+	/**
+	 * Path of the primary plate of the first location; null until it is READY.
 	 */
 	private String backgroundUrl;
 

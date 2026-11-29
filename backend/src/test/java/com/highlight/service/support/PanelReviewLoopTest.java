@@ -16,6 +16,7 @@ import com.highlight.config.AnthropicProperties;
 import com.highlight.config.ComicProperties;
 import com.highlight.config.ImageProperties;
 import com.highlight.entity.AttemptAction;
+import com.highlight.entity.CameraFacing;
 import com.highlight.entity.Comic;
 import com.highlight.entity.ComicPanelAttempt;
 import com.highlight.entity.PanelShot;
@@ -62,7 +63,8 @@ class PanelReviewLoopTest {
 			"image/png");
 
 	private static final PanelInput INPUT = new PanelInput(PanelShot.WIDE, "[A] bows", null,
-			List.of(new Figure("A", "bows", 2, false, "a tall man", null)), 1, null, null, null, null, null);
+			List.of(new Figure("A", "bows", 2, false, "a tall man", null)), 1, CameraFacing.BACK, null, null, null,
+			null, null);
 
 	private static final ComicProperties.ImageModel MODEL = new ComicProperties.ImageModel("gemini-3.1-flash-image",
 			new ImageProperties.Pricing(new BigDecimal("0.30"), new BigDecimal("30.00")));
@@ -248,7 +250,7 @@ class PanelReviewLoopTest {
 	private PanelReviewLoop loop(BigDecimal budget) {
 		var anthropic = new AnthropicProperties("key", "https://api.anthropic.com", "claude-haiku-5-5", 32000,
 				new AnthropicProperties.Effort("medium", "low"), Duration.ofMinutes(1), 0, REVIEW_PRICING);
-		var properties = new ComicProperties("claude-sonnet-5-5", "medium", "medium", REVIEW_PRICING, 1500, 1,
+		var properties = new ComicProperties("claude-sonnet-5-5", "medium", "medium", REVIEW_PRICING, 1500, 1, 4,
 				new ComicProperties.Image(MODEL.name(), List.of(MODEL)),
 				new ComicProperties.Review(true, "claude-sonnet-5-5", "low", REVIEW_PRICING, 3, 80, budget));
 		return new PanelReviewLoop(reviewClient, attemptRepository, comicRepository, bookRepository,

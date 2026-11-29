@@ -56,7 +56,18 @@ public class ComicPanel {
 	private Integer sourceEnd;
 
 	/**
-	 * Which wall or side of the location the camera looks at, as the comic's room layout names it; null when unknown.
+	 * Index of the comic's location the panel shows.
 	 */
-	private String cameraFacing;
+	private int locationIndex;
+
+	/**
+	 * Which side of the location the camera looks at; null when the script did not say.
+	 */
+	@Enumerated(EnumType.STRING)
+	private CameraFacing cameraFacing;
+
+	/**
+	 * The background plate the panel is drawn with; null when no plate shows its view.
+	 */
+	private Long backgroundId;
 }

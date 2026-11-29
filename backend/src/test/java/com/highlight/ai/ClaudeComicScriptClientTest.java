@@ -7,6 +7,7 @@ import com.highlight.ai.ComicScriptInput.CastMember;
 import com.highlight.config.AnthropicProperties;
 import com.highlight.config.ComicProperties;
 import com.highlight.config.ImageProperties;
+import com.highlight.entity.CameraFacing;
 import com.highlight.entity.CharacterSex;
 import com.highlight.entity.PanelAspect;
 import com.highlight.entity.PanelShot;
@@ -15,12 +16,15 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
@@ -32,12 +36,15 @@ class ClaudeComicScriptClientTest {
 	private static final String SCRIPT_MODEL = "claude-sonnet-5-5";
 
 	private static final String PANEL = """
-			{"shot":"%s","aspect":"WIDE","characters":[{"name":"Darcy","pose":"stands stiffly","looks":""}],
-			"composition":"[A] by the window","extras":"","dialog":[{"speaker":"Darcy","quote":"She is tolerable."}],
-			"sourceQuote":"He looked at her.","cameraFacing":"back wall"}""";
+			{"shot":"%s","aspect":"WIDE","location":%s,"characters":[{"name":"Darcy","pose":"stands stiffly",\
+			"looks":""}],"composition":"[A] by the window","extras":"","dialog":[{"speaker":"Darcy",\
+			"quote":"She is tolerable."}],"sourceQuote":"He looked at her.","cameraFacing":"BACK"}""";
+
+	private static final String LOCATIONS = """
+			"locations":[{"name":"ballroom","description":"an empty ballroom","roomLayout":["window: left wall"]}]""";
 
 	private static final String CONTINUITY = """
-			"roomLayout":["window: left wall"],"cast":[{"name":"Darcy","outfit":"a white nightshirt","features":"",\
+			"cast":[{"name":"Darcy","outfit":"a white nightshirt","features":"",\
 			"props":"a candle","differsFromReference":true,"bodyDiffers":false}]""";
 
 	private static final ComicProperties.Image IMAGE = new ComicProperties.Image("gemini-3.1-flash-image",
@@ -67,7 +74,7 @@ class ClaudeComicScriptClientTest {
 				.build();
 		var properties = new AnthropicProperties("test-key", server.baseUrl(), "claude-haiku-5-5", 32000,
 				new AnthropicProperties.Effort("medium", "low"), Duration.ofSeconds(30), 0, PRICING);
-		var comicProperties = new ComicProperties(SCRIPT_MODEL, "medium", "medium", PRICING, 1500, 1, IMAGE, REVIEW);
+		var comicProperties = new ComicProperties(SCRIPT_MODEL, "medium", "medium", PRICING, 1500, 1, 4, IMAGE, REVIEW);
 		client = new ClaudeComicScriptClient(new ClaudeStructuredCaller(anthropicClient, properties), comicProperties);
 	}
 
@@ -83,11 +90,12 @@ class ClaudeComicScriptClientTest {
 		stubMessage("end_turn", script(2));
 		var figure = new ComicScript.Figure("Darcy", "stands stiffly", "");
 		var line = new ComicScript.Line("Darcy", "She is tolerable.");
-		var panel = new ComicScript.Panel(PanelShot.ESTABLISHING, PanelAspect.WIDE, List.of(figure),
-				"[A] by the window", "", List.of(line), "He looked at her.", "back wall");
+		var panel = new ComicScript.Panel(PanelShot.ESTABLISHING, PanelAspect.WIDE, 0, List.of(figure),
+				"[A] by the window", "", List.of(line), "He looked at her.", CameraFacing.BACK);
 		var look = new ComicScript.CastLook("Darcy", "a white nightshirt", "", "a candle", true, false);
-		var expected = new ExtractionResponse<>(new ComicScript("an empty ballroom", List.of(panel, panel),
-				List.of("window: left wall"), List.of(look)), new TokenUsage(900, 400));
+		var location = new ComicScript.Location("ballroom", "an empty ballroom", List.of("window: left wall"));
+		var expected = new ExtractionResponse<>(new ComicScript(List.of(location), List.of(panel, panel),
+				List.of(look)), new TokenUsage(900, 400));
 
 		// when
 		var actual = client.write(input(null));
@@ -103,6 +111,7 @@ class ClaudeComicScriptClientTest {
 				.withRequestBody(matchingJsonPath("$.system", containing("Never reword, translate")))
 				.withRequestBody(matchingJsonPath("$.system", containing("looks stays empty for the cast")))
 				.withRequestBody(matchingJsonPath("$.system", containing("bare feet stay bare")))
+				.withRequestBody(matchingJsonPath("$.system", containing("a reverse shot")))
 				.withRequestBody(matchingJsonPath("$.messages[0].content", equalTo("""
 						Panels: choose 2-10
 						Request: only the insult
@@ -156,16 +165,38 @@ class ClaudeComicScriptClientTest {
 				exception.getMessage());
 	}
 
-	@Test
-	void write_blankBackground_shouldThrowException() {
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("invalidLocations")
+	void write_invalidLocations_shouldThrowException(String locations, String message) {
 		// given
-		stubMessage("end_turn", "{\"backgroundDescription\":\" \",\"panels\":[]}");
+		stubMessage("end_turn", "{\"locations\":" + locations + ",\"panels\":[]}");
 
 		// when
 		var exception = assertThrows(ExtractionException.class, () -> client.write(input(null)));
 
 		// then
-		assertEquals("Model returned an empty backgroundDescription", exception.getMessage());
+		assertEquals(message, exception.getMessage());
+	}
+
+	static Stream<Arguments> invalidLocations() {
+		var one = "{\"description\":\"a hall\"}";
+		return Stream.of(
+				Arguments.of("[]", "Model returned 0 locations; expected 1-3"),
+				Arguments.of("[" + String.join(",", one, one, one, one) + "]", "Model returned 4 locations; expected 1-3"),
+				Arguments.of("[{\"description\":\" \"}]", "Model returned a location with an empty description"));
+	}
+
+	@Test
+	void write_panelLocationOutOfRange_shouldThrowException() {
+		// given
+		stubMessage("end_turn", "{" + LOCATIONS + ",\"panels\":[" + PANEL.formatted("WIDE", 0) + ","
+								+ PANEL.formatted("WIDE", 1) + "]," + CONTINUITY + "}");
+
+		// when
+		var exception = assertThrows(ExtractionException.class, () -> client.write(input(null)));
+
+		// then
+		assertEquals("Model returned location 1 for panel 1; expected 0-0", exception.getMessage());
 	}
 
 	@ParameterizedTest
@@ -193,9 +224,9 @@ class ClaudeComicScriptClientTest {
 	private static String script(int panels) {
 		var items = new StringBuilder();
 		for (var i = 0; i < panels; i++) {
-			items.append(i == 0 ? "" : ",").append(PANEL.formatted("ESTABLISHING"));
+			items.append(i == 0 ? "" : ",").append(PANEL.formatted("ESTABLISHING", 0));
 		}
-		return "{\"backgroundDescription\":\"an empty ballroom\",\"panels\":[" + items + "]," + CONTINUITY + "}";
+		return "{" + LOCATIONS + ",\"panels\":[" + items + "]," + CONTINUITY + "}";
 	}
 
 	private void stubMessage(String stopReason, String outputJson) {

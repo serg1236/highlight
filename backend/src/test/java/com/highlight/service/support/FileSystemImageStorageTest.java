@@ -57,7 +57,8 @@ class FileSystemImageStorageTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"comic_5_bg", "comic_5_p0_v1", "comic_5_p9_v12", "comic_5_look_311", "char_7_2_0"})
+	@ValueSource(strings = {"comic_5_bg", "comic_5_bg_0_left", "comic_5_bg_12_back", "comic_5_p0_v1",
+			"comic_5_p9_v12", "comic_5_look_311", "char_7_2_0"})
 	void store_baseName_writesFileWithExtension(String baseName) {
 		// when
 		var fileName = storage.store(3L, baseName, IMAGE, "image/png");
@@ -68,7 +69,8 @@ class FileSystemImageStorageTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"comic_5", "../comic_5_bg", "comic_x_bg", "panel_1", "comic_5_look_x", "comic_5_look_"})
+	@ValueSource(strings = {"comic_5", "../comic_5_bg", "comic_x_bg", "panel_1", "comic_5_look_x", "comic_5_look_",
+			"comic_5_bg_0", "comic_5_bg_0_up", "comic_5_bg_x_left", "comic_5_bg_0_LEFT"})
 	void store_invalidBaseName_shouldThrowException(String baseName) {
 		assertThrows(IllegalArgumentException.class, () -> storage.store(3L, baseName, IMAGE, "image/png"));
 	}

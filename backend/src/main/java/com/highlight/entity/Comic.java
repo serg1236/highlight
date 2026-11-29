@@ -9,8 +9,9 @@ import java.math.BigDecimal;
 import java.time.Instant;
 
 /**
- * A short comic drawn from one scene: an empty background of the location and 2-10 panels. Usage and cost cover
- * the scene selection, the script and every image of the comic, including regenerated panels.
+ * A short comic drawn from one scene: its locations ({@link ComicLocation}), an empty plate of each view they are
+ * seen from ({@link ComicBackground}), and 2-10 panels. Usage and cost cover the scene selection, the script and every
+ * image of the comic, including regenerated panels.
  */
 @Entity
 @Table(name = "comic")
@@ -55,7 +56,7 @@ public class Comic {
 	private String scriptModel;
 
 	/**
-	 * Image model of the comic's background, looks and panels; null for comics made before it was recorded, which use
+	 * Image model of the comic's backgrounds, looks and panels; null for comics made before it was recorded, which use
 	 * the configured default.
 	 */
 	private String imageModel;
@@ -64,26 +65,6 @@ public class Comic {
 	 * The comic this one was redrawn from; null for a comic with its own script.
 	 */
 	private Long sourceComicId;
-
-	/**
-	 * English description of the empty location the background is drawn from.
-	 */
-	private String backgroundDescription;
-
-	@Builder.Default
-	@Enumerated(EnumType.STRING)
-	@Column(nullable = false)
-	private ImageStatus backgroundStatus = ImageStatus.PENDING;
-
-	private String backgroundFileName;
-
-	/**
-	 * Where the fixed objects of the location are, e.g. "window: left wall; fireplace: right wall"; null when the
-	 * script gave none.
-	 */
-	private String roomLayout;
-
-	private String backgroundMimeType;
 
 	private Long styleId;
 

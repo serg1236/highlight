@@ -51,7 +51,7 @@ class ClaudeSceneSelectionClientTest {
 				.build();
 		var properties = new AnthropicProperties("test-key", server.baseUrl(), MODEL, 32000,
 				new AnthropicProperties.Effort("medium", "low"), Duration.ofSeconds(30), 0, PRICING);
-		var comicProperties = new ComicProperties("claude-sonnet-5-5", "medium", "high", PRICING, 1500, 1, IMAGE, REVIEW);
+		var comicProperties = new ComicProperties("claude-sonnet-5-5", "medium", "high", PRICING, 1500, 1, 4, IMAGE, REVIEW);
 		client = new ClaudeSceneSelectionClient(new ClaudeStructuredCaller(anthropicClient, properties),
 				comicProperties);
 	}

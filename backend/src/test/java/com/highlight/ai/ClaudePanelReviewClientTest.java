@@ -59,7 +59,7 @@ class ClaudePanelReviewClientTest {
 				.build();
 		var properties = new AnthropicProperties("test-key", server.baseUrl(), "claude-haiku-5-5", 32000,
 				new AnthropicProperties.Effort("medium", "low"), Duration.ofSeconds(30), 0, PRICING);
-		var comicProperties = new ComicProperties(REVIEW_MODEL, "medium", "medium", PRICING, 1500, 1,
+		var comicProperties = new ComicProperties(REVIEW_MODEL, "medium", "medium", PRICING, 1500, 1, 4,
 				new ComicProperties.Image("gemini-3.1-flash-image", List.of(new ComicProperties.ImageModel(
 						"gemini-3.1-flash-image", new ImageProperties.Pricing(BigDecimal.ONE, BigDecimal.ONE)))),
 				new ComicProperties.Review(true, REVIEW_MODEL, "low", PRICING, 3, 80, BigDecimal.ZERO));

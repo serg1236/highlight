@@ -87,6 +87,9 @@ highlight:
     context-chars: 1500
     # Comics generated at once; their image calls share image.parallelism.
     concurrent-comics: 2
+    # Empty-location plates per comic (1-4): one per place and camera side the wider panels show, e.g. a room, its
+    # reverse side and a corridor. Panels without their own plate are drawn without one or from their room's plate.
+    max-backgrounds: ${COMIC_MAX_BACKGROUNDS:4}
     image:
       # Image model of new comics (backgrounds, scene looks, panels); must be listed in models.
       model: ${GEMINI_COMIC_IMAGE_MODEL:gemini-3-pro-image}

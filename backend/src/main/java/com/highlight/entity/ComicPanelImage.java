@@ -3,10 +3,13 @@ package com.highlight.entity;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
+import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 
 /**
  * One drawn version of a panel. Regenerating a panel adds the next version; consumers use the highest READY one.
@@ -86,6 +89,13 @@ public class ComicPanelImage {
 	private Double bubbleWidth;
 
 	private Double bubbleHeight;
+
+	/**
+	 * The reader's bubbles (or captions, when there is no bubble area), one per dialog line in line order; null until
+	 * the reader edits them.
+	 */
+	@JdbcTypeCode(SqlTypes.JSON)
+	private List<LetteringItem> lettering;
 
 	@CreationTimestamp
 	@Column(updatable = false)

@@ -1,6 +1,7 @@
 package com.highlight.service.support;
 
 import com.highlight.ai.PanelReviewInput.ChecklistItem;
+import com.highlight.entity.CameraFacing;
 import com.highlight.entity.PanelShot;
 import com.highlight.entity.TimeOfDay;
 import com.highlight.service.support.ComicPrompts.Figure;
@@ -39,13 +40,29 @@ class ComicPromptsTest {
 					 + "as many of these as it can, each on its wall."
 					 + "\nTime of day: evening\n\nSetting: Regency England\nArt style: inked\n" + FULL_BLEED,
 				ComicPrompts.background("inked", "Regency England", "crowded assembly rooms", TimeOfDay.EVENING,
-						"a ballroom with chandeliers", "windows: left wall; stage: back wall"));
+						"a ballroom with chandeliers", "windows: left wall; stage: back wall", CameraFacing.BACK));
 	}
 
 	@Test
-	void background_unknownTimeNoSettingNoLayout_leavesThemOut() {
-		assertEquals(BACKGROUND_START + "\n\nLocation: a lane\n\nArt style: inked\n" + FULL_BLEED,
-				ComicPrompts.background("inked", null, " ", TimeOfDay.UNKNOWN, "a lane", " "));
+	void background_unknownTimeNoSettingNoLayout_leavesThemOutAndNamesTheSide() {
+		assertEquals(BACKGROUND_START + "\n\nLocation: a lane\nThe view faces the front wall.\n\nArt style: inked\n"
+					 + FULL_BLEED,
+				ComicPrompts.background("inked", null, " ", TimeOfDay.UNKNOWN, "a lane", " ", CameraFacing.FRONT));
+	}
+
+	@Test
+	void turnedBackground_drawsOtherSideOfPrimaryPlate() {
+		assertEquals(BACKGROUND_START
+					 + "\n\nImage 1 shows this location, empty, facing its back wall. Draw the same room with the "
+					 + "camera turned to face its front wall: keep the architecture, materials, furniture style, light "
+					 + "and colour palette of image 1, but show the front wall, which image 1 does not show. Do not "
+					 + "copy the view of image 1."
+					 + "\n\nLocation: a bedroom\nAlso described as: the attic"
+					 + "\nRoom layout: bed: back wall; door: front wall. The view faces the front wall and shows as "
+					 + "many of these as it can, each on its wall."
+					 + "\nTime of day: night\n\nSetting: Victorian London\nArt style: inked\n" + FULL_BLEED,
+				ComicPrompts.turnedBackground("inked", "Victorian London", "the attic", TimeOfDay.NIGHT, "a bedroom",
+						"bed: back wall; door: front wall", CameraFacing.BACK, CameraFacing.FRONT));
 	}
 
 	@Test
@@ -53,8 +70,8 @@ class ComicPromptsTest {
 		// given
 		var input = new PanelInput(PanelShot.CLOSE_UP, "[A] turns away from [B]", " ", List.of(
 				new Figure("A", "frowns at [B]", 3, false, "tall man in a dark coat", null),
-				new Figure("B", "smiles", null, false, null, null)), 1, 2, "window: left wall",
-				"left wall (window)", "Regency England", "make it rain");
+				new Figure("B", "smiles", null, false, null, null)), 1, CameraFacing.BACK, 2, "window: left wall",
+				CameraFacing.LEFT, "Regency England", "make it rain");
 
 		// when
 		var actual = ComicPrompts.panel("inked", input);
@@ -63,10 +80,11 @@ class ComicPromptsTest {
 		assertEquals(PANEL_START
 					 + "\nImage 1 shows the location of the scene, empty, facing its back wall: keep its architecture, "
 					 + "furniture, light and colour palette."
-					 + "\nImage 2 is an earlier panel of this scene: keep the same room, light and looks of the people."
+					 + "\nImage 2 is an earlier panel of this scene seen from the same side: keep the same room, light "
+					 + "and looks of the people."
 					 + "\nRoom layout: window: left wall."
-					 + "\nCamera faces: left wall (window). Keep every object where the room layout puts it; draw "
-					 + "only what this view shows."
+					 + "\nCamera faces: left wall. Keep every object where the room layout puts it; draw only what "
+					 + "this view shows. Image 1 faces another side: take only the room's look from it, not its view."
 					 + "\nImage 3 is the reference of person A: draw exactly this person, with the same face, hair, "
 					 + "build and clothing, in the pose below, not the reference pose. Person A: tall man in a dark "
 					 + "coat"
@@ -83,7 +101,7 @@ class ComicPromptsTest {
 	void panel_noBackgroundNoFiguresWithExtras() {
 		// given
 		var input = new PanelInput(PanelShot.ESTABLISHING, "a carriage arrives", "two footmen", List.of(), null, null,
-				null, null, null, null);
+				null, null, null, null, null);
 
 		// when
 		var actual = ComicPrompts.panel("inked", input);
@@ -99,7 +117,8 @@ class ComicPromptsTest {
 	@Test
 	void panel_backgroundWithoutCamera_letsTheCameraTurn() {
 		// given
-		var input = new PanelInput(PanelShot.WIDE, "a ballroom", null, List.of(), 1, null, null, " ", null, null);
+		var input = new PanelInput(PanelShot.WIDE, "a ballroom", null, List.of(), 1, CameraFacing.BACK, null, " ",
+				null, null, null);
 
 		// when
 		var actual = ComicPrompts.panel("inked", input);
@@ -120,7 +139,7 @@ class ComicPromptsTest {
 	void panel_sceneLooks_describeEachKindOfReference(Figure figure, String expectedLine) {
 		// given
 		var input = new PanelInput(PanelShot.MEDIUM, "[A] waits", null, List.of(figure), null, null, null, null, null,
-				null);
+				null, null);
 
 		// when
 		var actual = ComicPrompts.panel("inked", input);
@@ -181,8 +200,9 @@ class ComicPromptsTest {
 			"Watercolour storybook art | Watercolour storybook art"
 	})
 	void background_styleWithPageWords_drawsAnIllustration(String style, String expected) {
-		assertEquals(BACKGROUND_START + "\n\nLocation: a lane\n\nArt style: " + expected + "\n" + FULL_BLEED,
-				ComicPrompts.background(style, null, null, TimeOfDay.UNKNOWN, "a lane", null));
+		assertEquals(BACKGROUND_START + "\n\nLocation: a lane\nThe view faces the back wall.\n\nArt style: "
+					 + expected + "\n" + FULL_BLEED,
+				ComicPrompts.background(style, null, null, TimeOfDay.UNKNOWN, "a lane", null, CameraFacing.BACK));
 	}
 
 	@Test
@@ -192,8 +212,8 @@ class ComicPromptsTest {
 				new Figure("A", "smiles at [B]", 3, true, null, "Outfit: a nightshirt."),
 				new Figure("B", "reaches out", 4, false, null, "Features: bare feet."),
 				new Figure("C", "watches", 5, false, "a tall man", null),
-				new Figure("D", "sleeps", null, false, "an old woman", "Outfit: a nightgown.")), 1, 2,
-				"window: left wall", "left wall", null, null);
+				new Figure("D", "sleeps", null, false, "an old woman", "Outfit: a nightgown.")), 1, CameraFacing.BACK, 2,
+				"window: left wall", CameraFacing.LEFT, null, null);
 
 		// when
 		var actual = ComicPrompts.checklist(input);
@@ -209,7 +229,7 @@ class ComicPromptsTest {
 				new ChecklistItem("person-D", "Person D: an old woman Outfit: a nightgown."),
 				new ChecklistItem("action", "The panel shows: person A hands person B a candle Person A: smiles at "
 											+ "person B. Person B: reaches out. Person C: watches. Person D: sleeps."),
-				new ChecklistItem("room", "The camera faces left wall; every fixed object is where the room layout "
+				new ChecklistItem("room", "The camera faces the left wall; every fixed object is where the room layout "
 										  + "puts it: window: left wall."),
 				new ChecklistItem("text", NO_TEXT),
 				new ChecklistItem("frame", "No border, frame line, margin or plain band: the artwork reaches all four "
@@ -221,7 +241,8 @@ class ComicPromptsTest {
 	@Test
 	void checklist_emptyLocationWithoutCamera_checksPeopleAndRoomByBackground() {
 		// given
-		var input = new PanelInput(PanelShot.WIDE, "an empty hall", null, List.of(), 1, null, null, null, null, null);
+		var input = new PanelInput(PanelShot.WIDE, "an empty hall", null, List.of(), 1, CameraFacing.BACK, null, null,
+				null, null, null);
 
 		// when
 		var actual = ComicPrompts.checklist(input);
@@ -238,14 +259,14 @@ class ComicPromptsTest {
 		var input = new PanelInput(PanelShot.MEDIUM, "[A] and [B] talk", null, List.of(
 				new Figure("A", "talks", 3, true, null, null),
 				new Figure("B", "listens", 4, false, null, null),
-				new Figure("C", "waits", null, false, "a boy", null)), 1, 2, null, null, null, null);
+				new Figure("C", "waits", null, false, "a boy", null)), 1, CameraFacing.FRONT, 2, null, null, null, null);
 
 		// when
 		var actual = ComicPrompts.referenceCaptions(input);
 
 		// then
-		assertEquals(List.of("Image 2: the empty location of the scene, facing its back wall.",
-				"Image 3: an earlier panel of this scene.", "Image 4: person A as they look in this scene.",
+		assertEquals(List.of("Image 2: the empty location of the scene, facing its front wall.",
+				"Image 3: an earlier panel of this scene, seen from the same side.", "Image 4: person A as they look in this scene.",
 				"Image 5: the reference portrait of person B."), actual);
 	}
 

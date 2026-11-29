@@ -6,6 +6,7 @@ import com.highlight.entity.ImageStatus;
 import com.highlight.entity.PortraitStatus;
 import com.highlight.repository.BookRepository;
 import com.highlight.repository.CharacterPortraitRepository;
+import com.highlight.repository.ComicBackgroundRepository;
 import com.highlight.repository.ComicPanelImageRepository;
 import com.highlight.repository.ComicRepository;
 import lombok.RequiredArgsConstructor;
@@ -21,7 +22,7 @@ import java.util.List;
  * Jobs run in memory, so any book still waiting or extracting at startup, and any portrait, comic or panel image
  * still pending or generating, was interrupted by a restart. An interrupted extraction fails the book. Interrupted
  * portraits fail on their own, and a book that was generating its portraits becomes READY, because its extracted
- * data is complete. Interrupted comics and panel images fail.
+ * data is complete. Interrupted comics, background plates and panel images fail.
  */
 @Slf4j
 @Component
@@ -41,6 +42,8 @@ public class InterruptedExtractionRecovery {
 	private final ComicRepository comicRepository;
 
 	private final ComicPanelImageRepository panelImageRepository;
+
+	private final ComicBackgroundRepository backgroundRepository;
 
 	@EventListener(ApplicationReadyEvent.class)
 	public void markInterruptedBooksFailed() {
@@ -77,13 +80,18 @@ public class InterruptedExtractionRecovery {
 				ComicStatus.DRAWING_BACKGROUND, ComicStatus.DRAWING_PANELS));
 		for (var comic : comics) {
 			comic.setStatus(ComicStatus.FAILED);
-			if (comic.getBackgroundStatus() != ImageStatus.READY) {
-				comic.setBackgroundStatus(ImageStatus.FAILED);
-			}
 			comic.setErrorMessage(COMIC_INTERRUPTED_MESSAGE);
 			log.warn("Marked interrupted comic as failed: comicId={}, bookId={}", comic.getId(), comic.getBookId());
 		}
 		comicRepository.saveAll(comics);
+		var backgrounds = backgroundRepository.findAllByStatusIn(List.of(ImageStatus.PENDING, ImageStatus.GENERATING));
+		for (var background : backgrounds) {
+			background.setStatus(ImageStatus.FAILED);
+			background.setErrorMessage(COMIC_INTERRUPTED_MESSAGE);
+			log.warn("Marked interrupted comic background as failed: backgroundId={}, comicId={}", background.getId(),
+					background.getComicId());
+		}
+		backgroundRepository.saveAll(backgrounds);
 		var images = panelImageRepository.findAllByStatusIn(List.of(ImageStatus.PENDING, ImageStatus.GENERATING));
 		for (var image : images) {
 			image.setStatus(ImageStatus.FAILED);

@@ -1,5 +1,6 @@
 package com.highlight.dto;
 
+import com.highlight.entity.CameraFacing;
 import com.highlight.entity.PanelAspect;
 import com.highlight.entity.PanelShot;
 import lombok.AllArgsConstructor;
@@ -26,9 +27,19 @@ public class ComicPanelDto {
 	private String composition;
 
 	/**
-	 * Which wall or side of the location the camera looks at; null when unknown.
+	 * Index of the comic's location the panel shows.
 	 */
-	private String cameraFacing;
+	private int locationIndex;
+
+	/**
+	 * Which side of the location the camera looks at; null when unknown.
+	 */
+	private CameraFacing cameraFacing;
+
+	/**
+	 * The background plate the panel is drawn with; null when no plate shows its view.
+	 */
+	private Long backgroundId;
 
 	private String extras;
 

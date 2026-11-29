@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -73,6 +74,10 @@ class ComicServiceImplTest {
 	private static final String SCRIPT_MODEL = "claude-sonnet-5-5";
 
 	private static final byte[] BACKGROUND_BYTES = "background".getBytes(StandardCharsets.UTF_8);
+
+	private static final byte[] FRONT_BYTES = "front".getBytes(StandardCharsets.UTF_8);
+
+	private static final byte[] CORRIDOR_BYTES = "corridor".getBytes(StandardCharsets.UTF_8);
 
 	private static final byte[] PORTRAIT_BYTES = "portrait".getBytes(StandardCharsets.UTF_8);
 
@@ -130,6 +135,12 @@ class ComicServiceImplTest {
 	private ComicCharacterLookRepository lookRepository;
 
 	@Mock
+	private ComicLocationRepository locationRepository;
+
+	@Mock
+	private ComicBackgroundRepository backgroundRepository;
+
+	@Mock
 	private PanelReviewLoop reviewLoop;
 
 	@Mock
@@ -183,6 +194,10 @@ class ComicServiceImplTest {
 
 	private final Map<Long, ComicCharacterLook> looks = new LinkedHashMap<>();
 
+	private final Map<Long, ComicBackground> backgrounds = new LinkedHashMap<>();
+
+	private final Map<Long, ComicLocation> locations = new LinkedHashMap<>();
+
 	private final List<Runnable> queuedJobs = new ArrayList<>();
 
 	private Book book;
@@ -206,7 +221,7 @@ class ComicServiceImplTest {
 		// then
 		var expectedComic = ComicDto.builder().id(COMIC_ID).bookId(BOOK_ID).sceneId(SCENE_ID).requestedPanelCount(4)
 				.imageModel(MODEL)
-				.status(ComicStatus.PENDING).backgroundStatus(ImageStatus.PENDING).costUsd(BigDecimal.ZERO)
+				.status(ComicStatus.PENDING).backgrounds(List.of()).costUsd(BigDecimal.ZERO)
 				.imageCostUsd(BigDecimal.ZERO).build();
 		assertEquals(ComicCreatedDto.builder().comic(expectedComic).build(), actual);
 		assertEquals(1, queuedJobs.size());
@@ -362,13 +377,14 @@ class ComicServiceImplTest {
 		var background = new SourceImage(BACKGROUND_BYTES, "image/png");
 		when(imageClient.generateWith(MODEL, ComicPrompts.panel(STYLE, new PanelInput(PanelShot.ESTABLISHING,
 						"[A] watches someone dance", null, List.of(new Figure("A", "stands stiffly by someone", 2,
-						false, "tall man", null)), 1, null, null, null, SETTING, null)), List.of(background,
+						false, "tall man", null)), 1, CameraFacing.BACK, null, null, null, SETTING, null)),
+						List.of(background,
 						new SourceImage(PORTRAIT_BYTES, "image/png")), "16:9")).thenReturn(image(PANEL_BYTES));
 		when(imageClient.generateWith(MODEL, ComicPrompts.panel(STYLE, new PanelInput(PanelShot.CLOSE_UP,
 				"[A] laughs while [B] watches", "two footmen", List.of(
 				new Figure("A", "laughs", null, false, "female; dark curls; white muslin gown worn by someone", null),
-				new Figure("B", "watches", null, false, "young man in a red coat", null)), 1, 2, null, null, SETTING,
-				null)), List.of(background, new SourceImage(PANEL_BYTES, "image/png")), "1:1"))
+				new Figure("B", "watches", null, false, "young man in a red coat", null)), 1, CameraFacing.BACK, 2, null,
+				null, SETTING, null)), List.of(background, new SourceImage(PANEL_BYTES, "image/png")), "1:1"))
 				.thenReturn(image(PANEL_BYTES));
 		when(imageStorage.read(BOOK_ID, "comic_100_p0_v1.png")).thenReturn(PANEL_BYTES);
 		when(imageStorage.store(BOOK_ID, "comic_100_p0_v1", PANEL_BYTES, "image/png"))
@@ -383,12 +399,15 @@ class ComicServiceImplTest {
 		var tolerable = SCENE_START + SCENE_TEXT.indexOf("She is tolerable");
 		var tempt = SCENE_TEXT.indexOf("enough to tempt me");
 		var expected = ComicDto.builder().id(COMIC_ID).bookId(BOOK_ID).sceneId(SCENE_ID).status(ComicStatus.READY)
-				.scriptModel(SCRIPT_MODEL).imageModel(MODEL).backgroundDescription("an empty ballroom")
-				.backgroundStatus(ImageStatus.READY).backgroundUrl("/api/comics/100/background")
+				.scriptModel(SCRIPT_MODEL).imageModel(MODEL)
+				.locations(List.of(ComicLocationDto.builder().locationIndex(0).name("ballroom")
+						.description("an empty ballroom").build()))
+				.backgrounds(List.of(readyBackground(700L, 0, CameraFacing.BACK, null)))
+				.backgroundUrl("/api/comics/100/background")
 				.costUsd(BigDecimal.ZERO).imageCostUsd(BigDecimal.ZERO)
 				.panels(List.of(
 						ComicPanelDto.builder().id(200L).panelIndex(0).shot(PanelShot.ESTABLISHING)
-								.aspect(PanelAspect.WIDE).composition("[A] watches someone dance")
+								.aspect(PanelAspect.WIDE).composition("[A] watches someone dance").backgroundId(700L)
 								.sourceQuote("He looked at her").sourceStart(SCENE_START).sourceEnd(SCENE_START + 16)
 								.characters(List.of(ComicPanelCharacterDto.builder().label("A").name("Mr. Darcy")
 										.characterId(5L).portraitId(50L).pose("stands stiffly by someone").build()))
@@ -398,7 +417,7 @@ class ComicServiceImplTest {
 								.images(List.of(readyImage(500L, 200L)))
 								.build(),
 						ComicPanelDto.builder().id(201L).panelIndex(1).shot(PanelShot.CLOSE_UP)
-								.aspect(PanelAspect.SQUARE).composition("[A] laughs while [B] watches")
+								.aspect(PanelAspect.SQUARE).composition("[A] laughs while [B] watches").backgroundId(700L)
 								.extras("two footmen")
 								.characters(List.of(
 										ComicPanelCharacterDto.builder().label("A").name("Elizabeth").characterId(6L)
@@ -439,8 +458,8 @@ class ComicServiceImplTest {
 		givenBackground();
 		when(imageClient.generateWith(MODEL,
 				ComicPrompts.panel(STYLE, new PanelInput(PanelShot.MEDIUM, "[A] bows", null,
-						List.of(new Figure("A", "bows", null, false, "male", null)), 1, null, null, null, SETTING,
-						null)),
+						List.of(new Figure("A", "bows", null, false, "male", null)), 1, CameraFacing.BACK, null, null,
+								null, SETTING, null)),
 				List.of(new SourceImage(BACKGROUND_BYTES, "image/png")), "3:4")).thenReturn(image(PANEL_BYTES));
 		when(imageStorage.store(BOOK_ID, "comic_100_p0_v1", PANEL_BYTES, "image/png"))
 				.thenReturn("comic_100_p0_v1.png");
@@ -499,31 +518,37 @@ class ComicServiceImplTest {
 
 		// then
 		var comic = comics.get(COMIC_ID);
-		assertEquals(List.of(ComicStatus.FAILED, ImageStatus.FAILED, "ExtractionException: Model stopped with refusal"),
-				List.of(comic.getStatus(), comic.getBackgroundStatus(), comic.getErrorMessage()));
+		assertEquals(List.of(ComicStatus.FAILED, "ExtractionException: Model stopped with refusal"),
+				List.of(comic.getStatus(), comic.getErrorMessage()));
+		assertTrue(backgrounds.isEmpty());
 		verify(imageClient, never()).generateWith(anyString(), anyString(), anyList(), anyString());
 	}
 
 	@Test
-	void runComic_backgroundBlocked_marksComicFailedWithCause() {
+	void runComic_backgroundBlocked_drawsPanelsWithoutIt() {
 		// given
 		var service = service(Runnable::run);
 		givenReadyBook();
 		givenSceneAndText();
 		givenScript(script("an empty ballroom", List.of(panel(PanelShot.WIDE, PanelAspect.WIDE, List.of(),
 				"a ballroom", List.of(), null))));
-		givenStyleAndSetting(false);
+		givenStyleAndSetting();
 		when(imageClient.generateWith(MODEL, backgroundPrompt(), List.of(), "16:9"))
 				.thenThrow(new ImageGenerationException("Prompt blocked: SAFETY"));
+		when(imageClient.generateWith(MODEL, ComicPrompts.panel(STYLE, new PanelInput(PanelShot.WIDE, "a ballroom",
+				null, List.of(), null, null, null, null, null, SETTING, null)), List.of(), "16:9"))
+				.thenReturn(image(PANEL_BYTES));
+		when(imageStorage.store(BOOK_ID, "comic_100_p0_v1", PANEL_BYTES, "image/png"))
+				.thenReturn("comic_100_p0_v1.png");
 
 		// when
 		service.create(BOOK_ID, ComicRequest.builder().sceneId(SCENE_ID).build());
 
 		// then
-		var comic = comics.get(COMIC_ID);
-		assertEquals(List.of(ComicStatus.FAILED, ImageStatus.FAILED, "ImageGenerationException: Prompt blocked: SAFETY"),
-				List.of(comic.getStatus(), comic.getBackgroundStatus(), comic.getErrorMessage()));
-		assertTrue(images.isEmpty());
+		var background = backgrounds.get(700L);
+		assertEquals(List.of(ImageStatus.FAILED, "ImageGenerationException: Prompt blocked: SAFETY", ComicStatus.READY,
+				ImageStatus.READY), List.of(background.getStatus(), background.getErrorMessage(),
+				comics.get(COMIC_ID).getStatus(), images.get(500L).getStatus()));
 	}
 
 	@Test
@@ -547,7 +572,7 @@ class ComicServiceImplTest {
 		var comic = comics.get(COMIC_ID);
 		assertEquals(List.of(ComicStatus.FAILED, ImageStatus.READY,
 						"All panels failed; first: ImageGenerationException: Model stopped with IMAGE_SAFETY"),
-				List.of(comic.getStatus(), comic.getBackgroundStatus(), comic.getErrorMessage()));
+				List.of(comic.getStatus(), backgrounds.get(700L).getStatus(), comic.getErrorMessage()));
 		assertEquals(List.of(ImageStatus.FAILED, ImageStatus.FAILED),
 				images.values().stream().map(ComicPanelImage::getStatus).toList());
 	}
@@ -601,8 +626,8 @@ class ComicServiceImplTest {
 						look.getCostUsd()));
 		assertNull(look.getFeatures());
 		var comic = service.getComic(COMIC_ID);
-		assertEquals(List.of(ComicStatus.READY, "window: left wall", "left wall"), List.of(comic.getStatus(),
-				comic.getRoomLayout(), comic.getPanels().getFirst().getCameraFacing()));
+		assertEquals(List.of(ComicStatus.READY, "window: left wall", CameraFacing.LEFT), List.of(comic.getStatus(),
+				comic.getLocations().getFirst().getRoomLayout(), comic.getPanels().getFirst().getCameraFacing()));
 		verify(comicRepository, times(3)).addUsage(COMIC_ID, 0, 0, BigDecimal.ZERO, IMAGE_COST);
 	}
 
@@ -666,26 +691,64 @@ class ComicServiceImplTest {
 	}
 
 	@Test
-	void regeneratePanel_laterPanel_usesNewestReadyFirstPanelAsAnchor() {
+	void runComic_leaveAndReturnWithReverseShot_drawsOnePlatePerViewAndAnchorsOnSameView() {
 		// given
 		var service = service(Runnable::run);
-		var comic = givenFinishedComic(ComicStatus.READY);
-		var first = givenPanel(comic);
-		var second = ComicPanel.builder().id(201L).comicId(COMIC_ID).panelIndex(1).shot(PanelShot.WIDE)
-				.aspect(PanelAspect.WIDE).composition("a door").cameraFacing("front wall").build();
-		panels.put(second.getId(), second);
-		images.put(498L, ComicPanelImage.builder().id(498L).panelId(first.getId()).comicId(COMIC_ID).bookId(BOOK_ID)
-				.version(1).status(ImageStatus.READY).fileName("comic_100_p0_v1.png").mimeType("image/png").build());
-		images.put(499L, ComicPanelImage.builder().id(499L).panelId(first.getId()).comicId(COMIC_ID).bookId(BOOK_ID)
-				.version(2).status(ImageStatus.FAILED).build());
-		comic.setRoomLayout("door: front wall");
+		givenReadyBook();
+		givenSceneAndText();
+		givenScript(new ComicScript(List.of(
+				new ComicScript.Location("ballroom", "an empty ballroom", List.of("door: front wall")),
+				new ComicScript.Location("corridor", "an empty corridor", List.of())), List.of(
+				viewPanel(PanelShot.ESTABLISHING, PanelAspect.WIDE, 0, CameraFacing.BACK, "a ballroom"),
+				viewPanel(PanelShot.WIDE, PanelAspect.WIDE, 0, CameraFacing.FRONT, "a door"),
+				viewPanel(PanelShot.WIDE, PanelAspect.WIDE, 1, CameraFacing.BACK, "a corridor"),
+				viewPanel(PanelShot.MEDIUM, PanelAspect.SQUARE, 0, CameraFacing.BACK, "the ballroom again")),
+				List.of()));
+		givenStyleAndSetting();
+		var layout = "door: front wall";
+		givenPlate(ComicPrompts.background(STYLE, SETTING, "Assembly rooms", TimeOfDay.EVENING, "an empty ballroom",
+				layout, CameraFacing.BACK), List.of(), "comic_100_bg_0_back", BACKGROUND_BYTES);
+		givenPlate(ComicPrompts.background(STYLE, SETTING, "corridor", TimeOfDay.EVENING, "an empty corridor", null,
+				CameraFacing.BACK), List.of(), "comic_100_bg_1_back", CORRIDOR_BYTES);
+		givenPlate(ComicPrompts.turnedBackground(STYLE, SETTING, "Assembly rooms", TimeOfDay.EVENING,
+						"an empty ballroom", layout, CameraFacing.BACK, CameraFacing.FRONT),
+				List.of(new SourceImage(BACKGROUND_BYTES, "image/png")), "comic_100_bg_0_front", FRONT_BYTES);
+		givenViewPanel(0, new PanelInput(PanelShot.ESTABLISHING, "a ballroom", null, List.of(), 1, CameraFacing.BACK,
+				null, layout, CameraFacing.BACK, SETTING, null), "16:9", BACKGROUND_BYTES);
+		givenViewPanel(1, new PanelInput(PanelShot.WIDE, "a door", null, List.of(), 1, CameraFacing.FRONT, null,
+				layout, CameraFacing.FRONT, SETTING, null), "16:9", FRONT_BYTES);
+		givenViewPanel(2, new PanelInput(PanelShot.WIDE, "a corridor", null, List.of(), 1, CameraFacing.BACK, null,
+				null, CameraFacing.BACK, SETTING, null), "16:9", CORRIDOR_BYTES);
+		when(imageStorage.read(BOOK_ID, "comic_100_p0_v1.png")).thenReturn(PANEL_BYTES);
+		givenViewPanel(3, new PanelInput(PanelShot.MEDIUM, "the ballroom again", null, List.of(), 1,
+				CameraFacing.BACK, 2, layout, CameraFacing.BACK, SETTING, null), "1:1", BACKGROUND_BYTES, PANEL_BYTES);
+
+		// when
+		service.create(BOOK_ID, ComicRequest.builder().sceneId(SCENE_ID).build());
+
+		// then
+		var comic = service.getComic(COMIC_ID);
+		assertEquals(List.of(readyBackground(700L, 0, CameraFacing.BACK, null),
+				readyBackground(701L, 1, CameraFacing.BACK, null),
+				readyBackground(702L, 0, CameraFacing.FRONT, 700L)), comic.getBackgrounds());
+		assertEquals(List.of(700L, 702L, 701L, 700L), comic.getPanels().stream().map(ComicPanelDto::getBackgroundId)
+				.toList());
+		assertEquals(List.of(ComicStatus.READY, 4L), List.of(comic.getStatus(), images.values().stream()
+				.filter(image -> image.getStatus() == ImageStatus.READY).count()));
+	}
+
+	@Test
+	void regeneratePanel_sameSide_usesNewestReadyAnchorOfItsView() {
+		// given
+		var service = service(Runnable::run);
+		var second = givenSecondPanel(null, 700L);
 		givenReadyBook();
 		when(styleRepository.findById(1L)).thenReturn(Optional.of(style()));
 		when(imageStorage.read(BOOK_ID, "comic_100_bg.png")).thenReturn(BACKGROUND_BYTES);
 		when(imageStorage.read(BOOK_ID, "comic_100_p0_v1.png")).thenReturn(PANEL_BYTES);
 		when(imageClient.generateWith(MODEL,
 				ComicPrompts.panel(STYLE, new PanelInput(PanelShot.WIDE, "a door", null, List.of(),
-						1, 2, "door: front wall", "front wall", null, null)),
+						1, CameraFacing.BACK, 2, "door: front wall", null, null, null)),
 				List.of(new SourceImage(BACKGROUND_BYTES, "image/png"), new SourceImage(PANEL_BYTES, "image/png")),
 				"16:9")).thenReturn(image(PANEL_BYTES));
 		when(imageStorage.store(BOOK_ID, "comic_100_p1_v1", PANEL_BYTES, "image/png"))
@@ -696,6 +759,32 @@ class ComicServiceImplTest {
 
 		// then
 		assertEquals(ImageStatus.READY, images.get(500L).getStatus());
+	}
+
+	@Test
+	void regeneratePanel_reverseShot_usesItsFrontPlateAndNoBackAnchor() {
+		// given
+		var service = service(Runnable::run);
+		var second = givenSecondPanel(CameraFacing.FRONT, 701L);
+		backgrounds.put(701L, ComicBackground.builder().id(701L).comicId(COMIC_ID).bookId(BOOK_ID).locationIndex(0)
+				.facing(CameraFacing.FRONT).sourceBackgroundId(700L).status(ImageStatus.READY)
+				.fileName("comic_100_bg_0_front.png").mimeType("image/png").build());
+		givenReadyBook();
+		when(styleRepository.findById(1L)).thenReturn(Optional.of(style()));
+		when(imageStorage.read(BOOK_ID, "comic_100_bg_0_front.png")).thenReturn(FRONT_BYTES);
+		when(imageClient.generateWith(MODEL,
+				ComicPrompts.panel(STYLE, new PanelInput(PanelShot.WIDE, "a door", null, List.of(),
+						1, CameraFacing.FRONT, null, "door: front wall", CameraFacing.FRONT, null, null)),
+				List.of(new SourceImage(FRONT_BYTES, "image/png")), "16:9")).thenReturn(image(PANEL_BYTES));
+		when(imageStorage.store(BOOK_ID, "comic_100_p1_v1", PANEL_BYTES, "image/png"))
+				.thenReturn("comic_100_p1_v1.png");
+
+		// when
+		service.regeneratePanel(second.getId(), null);
+
+		// then
+		assertEquals(ImageStatus.READY, images.get(500L).getStatus());
+		verify(imageStorage, never()).read(BOOK_ID, "comic_100_p0_v1.png");
 	}
 
 	@Test
@@ -711,12 +800,14 @@ class ComicServiceImplTest {
 		// then
 		assertEquals(ComicDto.builder().id(101L).bookId(BOOK_ID).sceneId(SCENE_ID).userPrompt("the insult")
 				.status(ComicStatus.PENDING).scriptModel(SCRIPT_MODEL).imageModel(PRO_MODEL).sourceComicId(COMIC_ID)
-				.backgroundDescription("an empty ballroom").roomLayout("window: left wall")
-				.backgroundStatus(ImageStatus.PENDING).costUsd(BigDecimal.ZERO).imageCostUsd(BigDecimal.ZERO).build(),
+				.backgrounds(List.of()).costUsd(BigDecimal.ZERO).imageCostUsd(BigDecimal.ZERO).build(),
 				actual);
 		var panel = panels.get(201L);
-		assertEquals(List.of(101L, 0, PanelShot.WIDE, "a ballroom", "left wall"), List.of(panel.getComicId(),
+		assertEquals(List.of(101L, 0, PanelShot.WIDE, "a ballroom", CameraFacing.LEFT), List.of(panel.getComicId(),
 				panel.getPanelIndex(), panel.getShot(), panel.getComposition(), panel.getCameraFacing()));
+		var location = locations.get(801L);
+		assertEquals(List.of(101L, 0, "an empty ballroom", "window: left wall"), List.of(location.getComicId(),
+				location.getLocationIndex(), location.getDescription(), location.getRoomLayout()));
 		var figure = figures.get(301L);
 		assertEquals(List.of(201L, "A", "Stranger", "bows", "a tall soldier"), List.of(figure.getPanelId(),
 				figure.getLabel(), figure.getName(), figure.getPose(), figure.getDescription()));
@@ -737,13 +828,14 @@ class ComicServiceImplTest {
 		givenReadyBook();
 		when(sceneLoader.load(SCENE_ID)).thenReturn(SCENE);
 		givenStyleAndSetting();
-		when(imageClient.generateWith(PRO_MODEL, backgroundPrompt("window: left wall"), List.of(), "16:9"))
-				.thenReturn(image(BACKGROUND_BYTES));
-		when(imageStorage.store(BOOK_ID, "comic_101_bg", BACKGROUND_BYTES, "image/png")).thenReturn("comic_101_bg.png");
-		when(imageStorage.read(BOOK_ID, "comic_101_bg.png")).thenReturn(BACKGROUND_BYTES);
+		when(imageClient.generateWith(PRO_MODEL, backgroundPrompt("window: left wall", CameraFacing.LEFT), List.of(),
+				"16:9")).thenReturn(image(BACKGROUND_BYTES));
+		when(imageStorage.store(BOOK_ID, "comic_101_bg_0_left", BACKGROUND_BYTES, "image/png"))
+				.thenReturn("comic_101_bg_0_left.png");
+		when(imageStorage.read(BOOK_ID, "comic_101_bg_0_left.png")).thenReturn(BACKGROUND_BYTES);
 		when(imageClient.generateWith(PRO_MODEL, ComicPrompts.panel(STYLE, new PanelInput(PanelShot.WIDE,
 						"a ballroom", null, List.of(new Figure("A", "bows", null, false, "a tall soldier", null)), 1,
-						null, "window: left wall", "left wall", SETTING, null)),
+						CameraFacing.LEFT, null, "window: left wall", CameraFacing.LEFT, SETTING, null)),
 				List.of(new SourceImage(BACKGROUND_BYTES, "image/png")), "16:9")).thenReturn(image(PANEL_BYTES));
 		when(imageStorage.store(BOOK_ID, "comic_101_p0_v1", PANEL_BYTES, "image/png"))
 				.thenReturn("comic_101_p0_v1.png");
@@ -812,7 +904,7 @@ class ComicServiceImplTest {
 		when(imageStorage.read(BOOK_ID, "comic_100_bg.png")).thenReturn(BACKGROUND_BYTES);
 		when(imageClient.generateWith(MODEL,
 				ComicPrompts.panel(STYLE, new PanelInput(PanelShot.WIDE, "a ballroom", null,
-						List.of(), 1, null, null, null, null, "make it rain")),
+						List.of(), 1, CameraFacing.BACK, null, null, null, null, "make it rain")),
 				List.of(new SourceImage(BACKGROUND_BYTES, "image/png")),
 				"16:9")).thenReturn(image(PANEL_BYTES));
 		when(imageStorage.store(BOOK_ID, "comic_100_p0_v2", PANEL_BYTES, "image/png"))
@@ -929,7 +1021,8 @@ class ComicServiceImplTest {
 		// given
 		var service = service(Runnable::run, true);
 		var panel = givenFinishedPanel();
-		var input = new PanelInput(PanelShot.WIDE, "a ballroom", null, List.of(), 1, null, null, null, null, null);
+		var input = new PanelInput(PanelShot.WIDE, "a ballroom", null, List.of(), 1, CameraFacing.BACK, null, null,
+				null, null, null);
 		var references = List.of(new SourceImage(BACKGROUND_BYTES, "image/png"));
 		var request = new PanelReviewLoop.Request(500L, COMIC_ID, BOOK_ID, STYLE, input, ballroomPrompt(),
 				references, new ComicProperties.ImageModel(MODEL, new ImageProperties.Pricing(new BigDecimal("0.30"),
@@ -1034,10 +1127,28 @@ class ComicServiceImplTest {
 	void getBackground_notReady_shouldThrowException() {
 		// given
 		var service = service(queuedJobs::add);
-		givenFinishedComic(ComicStatus.FAILED).setBackgroundStatus(ImageStatus.FAILED);
+		givenFinishedComic(ComicStatus.FAILED);
+		backgrounds.get(700L).setStatus(ImageStatus.FAILED);
 
 		// when / then
 		assertThrows(ResourceNotFoundException.class, () -> service.getBackground(COMIC_ID));
+	}
+
+	@Test
+	void getBackgroundImage_readyAndNotReady() {
+		// given
+		var service = service(queuedJobs::add);
+		givenFinishedComic(ComicStatus.READY);
+		backgrounds.put(701L, ComicBackground.builder().id(701L).comicId(COMIC_ID).bookId(BOOK_ID)
+				.facing(CameraFacing.FRONT).status(ImageStatus.FAILED).build());
+		when(imageStorage.read(BOOK_ID, "comic_100_bg.png")).thenReturn(BACKGROUND_BYTES);
+
+		// when
+		var actual = service.getBackgroundImage(700L);
+
+		// then
+		assertEquals(new ComicImage(BACKGROUND_BYTES, "image/png"), actual);
+		assertThrows(ResourceNotFoundException.class, () -> service.getBackgroundImage(701L));
 	}
 
 	@Test
@@ -1057,6 +1168,191 @@ class ComicServiceImplTest {
 		assertThrows(ResourceNotFoundException.class, () -> service.getPanelImage(501L));
 	}
 
+	@Test
+	void saveBubbles_everyLine_storesTrimmedBubblesInLineOrderAndReturnsThem() {
+		// given
+		var service = service(Runnable::run);
+		var image = givenLetterableImage(true);
+		var second = bubble(1, "  Not handsome enough.  ", null);
+		var first = bubble(0, "She is tolerable.", 0.2);
+
+		// when
+		var result = service.saveBubbles(image.getId(), List.of(second, first));
+
+		// then
+		var stored = List.of(
+				new LetteringItem(0, "She is tolerable.", 0.1, 0.05, 0.4, 0.2, 0.3, 0.6, 1.5),
+				new LetteringItem(1, "Not handsome enough.", 0.1, 0.05, 0.4, null, 0.3, 0.6, 1.5));
+		assertEquals(stored, images.get(image.getId()).getLettering());
+		var expected = List.of(bubble(0, "She is tolerable.", 0.2), bubble(1, "Not handsome enough.", null));
+		assertEquals(expected, result.getBubbles());
+		assertNull(result.getCaptions());
+		assertEquals(expected, service.getComic(COMIC_ID).getPanels().getFirst().getImages().getFirst().getBubbles());
+	}
+
+	@Test
+	void saveBubbles_imageWithoutBubbleArea_shouldThrowException() {
+		// given
+		var service = service(Runnable::run);
+		var image = givenLetterableImage(false);
+		var bubbles = List.of(bubble(0, "a", null), bubble(1, "b", null));
+
+		// when / then
+		assertThrows(InvalidRequestException.class, () -> service.saveBubbles(image.getId(), bubbles));
+		assertNull(images.get(image.getId()).getLettering());
+	}
+
+	@ParameterizedTest
+	@MethodSource("mismatchedLineIndexes")
+	void saveBubbles_linesNotCoveredOnce_shouldThrowException(List<Integer> lineIndexes) {
+		// given
+		var service = service(Runnable::run);
+		var image = givenLetterableImage(true);
+		var bubbles = lineIndexes.stream().map(lineIndex -> bubble(lineIndex, "line", null)).toList();
+
+		// when / then
+		assertThrows(InvalidRequestException.class, () -> service.saveBubbles(image.getId(), bubbles));
+		assertNull(images.get(image.getId()).getLettering());
+	}
+
+	static List<List<Integer>> mismatchedLineIndexes() {
+		return List.of(List.of(0), List.of(0, 1, 2), List.of(0, 0), List.of(0, 0, 1), List.of());
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = ImageStatus.class, names = "READY", mode = EnumSource.Mode.EXCLUDE)
+	void saveBubbles_imageNotReady_shouldThrowException(ImageStatus status) {
+		// given
+		var service = service(Runnable::run);
+		var image = givenLetterableImage(true);
+		image.setStatus(status);
+		var bubbles = List.of(bubble(0, "a", null), bubble(1, "b", null));
+
+		// when / then
+		assertThrows(ConflictException.class, () -> service.saveBubbles(image.getId(), bubbles));
+	}
+
+	@Test
+	void saveBubbles_unknownImage_shouldThrowException() {
+		// given
+		var service = service(Runnable::run);
+		var bubbles = List.of(bubble(0, "a", null));
+
+		// when / then
+		assertThrows(ResourceNotFoundException.class, () -> service.saveBubbles(999L, bubbles));
+	}
+
+	@Test
+	void saveCaptions_everyLine_storesTrimmedTextWithoutGeometry() {
+		// given
+		var service = service(Runnable::run);
+		var image = givenLetterableImage(false);
+		var captions = List.of(CaptionDto.builder().lineIndex(1).text(" Not handsome. ").build(),
+				CaptionDto.builder().lineIndex(0).text("Tolerable.").build());
+
+		// when
+		var result = service.saveCaptions(image.getId(), captions);
+
+		// then
+		assertEquals(List.of(LetteringItem.caption(0, "Tolerable."), LetteringItem.caption(1, "Not handsome.")),
+				images.get(image.getId()).getLettering());
+		var expected = List.of(CaptionDto.builder().lineIndex(0).text("Tolerable.").build(),
+				CaptionDto.builder().lineIndex(1).text("Not handsome.").build());
+		assertEquals(expected, result.getCaptions());
+		assertNull(result.getBubbles());
+		assertEquals(expected, service.getComic(COMIC_ID).getPanels().getFirst().getImages().getFirst().getCaptions());
+	}
+
+	@Test
+	void saveCaptions_imageWithBubbleArea_shouldThrowException() {
+		// given
+		var service = service(Runnable::run);
+		var image = givenLetterableImage(true);
+		var captions = List.of(CaptionDto.builder().lineIndex(0).text("a").build(),
+				CaptionDto.builder().lineIndex(1).text("b").build());
+
+		// when / then
+		assertThrows(InvalidRequestException.class, () -> service.saveCaptions(image.getId(), captions));
+	}
+
+	@Test
+	void saveCaptions_imageNotReady_shouldThrowException() {
+		// given
+		var service = service(Runnable::run);
+		var image = givenLetterableImage(false);
+		image.setStatus(ImageStatus.GENERATING);
+		var captions = List.of(CaptionDto.builder().lineIndex(0).text("a").build(),
+				CaptionDto.builder().lineIndex(1).text("b").build());
+
+		// when / then
+		assertThrows(ConflictException.class, () -> service.saveCaptions(image.getId(), captions));
+	}
+
+	@Test
+	void resetLettering_editedImage_clearsItSoTheComicShowsNone() {
+		// given
+		var service = service(Runnable::run);
+		var image = givenLetterableImage(true);
+		image.setLettering(List.of(new LetteringItem(0, "a", 0.1, 0.1, 0.4, null, 0.2, 0.6, 1.0)));
+
+		// when
+		service.resetLettering(image.getId());
+
+		// then
+		assertNull(images.get(image.getId()).getLettering());
+		verify(panelImageRepository).save(image);
+		var shown = service.getComic(COMIC_ID).getPanels().getFirst().getImages().getFirst();
+		assertNull(shown.getBubbles());
+		assertNull(shown.getCaptions());
+	}
+
+	@Test
+	void resetLettering_neverEdited_savesNothing() {
+		// given
+		var service = service(Runnable::run);
+		var image = givenLetterableImage(true);
+
+		// when
+		service.resetLettering(image.getId());
+
+		// then
+		verify(panelImageRepository, never()).save(any());
+	}
+
+	@Test
+	void resetLettering_unknownImage_shouldThrowException() {
+		// given
+		var service = service(Runnable::run);
+
+		// when / then
+		assertThrows(ResourceNotFoundException.class, () -> service.resetLettering(999L));
+	}
+
+	/**
+	 * A finished comic with one panel of two dialog lines (0 and 1) and its READY image 510, with or without a
+	 * bubble area.
+	 */
+	private ComicPanelImage givenLetterableImage(boolean bubbleArea) {
+		var panel = givenPanel(givenFinishedComic(ComicStatus.READY));
+		lines.put(400L, ComicPanelLine.builder().id(400L).panelId(panel.getId()).lineIndex(0).text("Tolerable.")
+				.build());
+		lines.put(401L, ComicPanelLine.builder().id(401L).panelId(panel.getId()).lineIndex(1).text("Not handsome.")
+				.build());
+		var image = ComicPanelImage.builder().id(510L).panelId(panel.getId()).comicId(COMIC_ID).bookId(BOOK_ID)
+				.version(1).status(ImageStatus.READY).fileName("comic_100_p0_v1.png").mimeType("image/png");
+		if (bubbleArea) {
+			image.bubbleX(0.0).bubbleY(0.0).bubbleWidth(0.5).bubbleHeight(0.25);
+		}
+		var built = image.build();
+		images.put(built.getId(), built);
+		return built;
+	}
+
+	private static BubbleDto bubble(int lineIndex, String text, Double height) {
+		return BubbleDto.builder().lineIndex(lineIndex).text(text).x(0.1).y(0.05).width(0.4).height(height).tailX(0.3)
+				.tailY(0.6).seed(1.5).build();
+	}
+
 	private ComicServiceImpl service(Executor executor) {
 		return service(executor, false);
 	}
@@ -1071,14 +1367,14 @@ class ComicServiceImplTest {
 				new AnthropicProperties.Effort("medium", "low"), Duration.ofMinutes(1), 0, pricing);
 		var comic = new ComicProperties(SCRIPT_MODEL, "medium", "medium", new AnthropicProperties.Pricing(
 				new BigDecimal("2.00"), new BigDecimal("10.00"), 1_000_000, new BigDecimal("2.00"),
-				new BigDecimal("10.00")), 1500, 1, new ComicProperties.Image(MODEL, List.of(
+				new BigDecimal("10.00")), 1500, 1, 4, new ComicProperties.Image(MODEL, List.of(
 				new ComicProperties.ImageModel(MODEL, new ImageProperties.Pricing(new BigDecimal("0.30"),
 						new BigDecimal("30.00"))),
 				new ComicProperties.ImageModel(PRO_MODEL, new ImageProperties.Pricing(new BigDecimal("2.00"),
 						new BigDecimal("120.00"))))), new ComicProperties.Review(review, "claude-sonnet-5-5", "low",
 				pricing, 3, 80, BigDecimal.ZERO));
 		return new ComicServiceImpl(comicRepository, panelRepository, panelCharacterRepository, lineRepository,
-				panelImageRepository, lookRepository, bookRepository, contentRepository, portraitRepository,
+				panelImageRepository, lookRepository, locationRepository, backgroundRepository, bookRepository, contentRepository, portraitRepository,
 				styleRepository, settingRepository, sceneLoader, subjectLoader, selectionClient, scriptClient,
 				imageClient, portraitService,
 				imageStorage, new QuoteLocator(), new FrameDetector(), new QuietRegionFinder(), reviewLoop,
@@ -1100,6 +1396,21 @@ class ComicServiceImplTest {
 		stubSave(lookRepository, ComicCharacterLook.class, looks, ComicCharacterLook::getId, ComicCharacterLook::setId,
 				600);
 		stubSaveAll(lookRepository, looks, ComicCharacterLook::getId, ComicCharacterLook::setId, 600);
+		stubSaveAll(panelRepository, panels, ComicPanel::getId, ComicPanel::setId, 200);
+		stubSave(backgroundRepository, ComicBackground.class, backgrounds, ComicBackground::getId,
+				ComicBackground::setId, 700);
+		stubSaveAll(locationRepository, locations, ComicLocation::getId, ComicLocation::setId, 800);
+		lenient().when(backgroundRepository.findById(anyLong()))
+				.thenAnswer(invocation -> Optional.ofNullable(backgrounds.get(invocation.<Long>getArgument(0))));
+		lenient().when(backgroundRepository.findAllByComicIdInOrderByIdAsc(anyCollection()))
+				.thenAnswer(invocation -> backgrounds.values().stream()
+						.filter(background -> invocation.<Collection<Long>>getArgument(0)
+								.contains(background.getComicId()))
+						.sorted(Comparator.comparing(ComicBackground::getId)).toList());
+		lenient().when(locationRepository.findAllByComicIdOrderByLocationIndex(anyLong()))
+				.thenAnswer(invocation -> locations.values().stream()
+						.filter(location -> location.getComicId().equals(invocation.getArgument(0)))
+						.sorted(Comparator.comparingInt(ComicLocation::getLocationIndex)).toList());
 		lenient().when(lookRepository.findById(anyLong()))
 				.thenAnswer(invocation -> Optional.ofNullable(looks.get(invocation.<Long>getArgument(0))));
 		lenient().when(lookRepository.findAllByComicId(anyLong())).thenAnswer(invocation -> looks.values().stream()
@@ -1232,15 +1543,32 @@ class ComicServiceImplTest {
 	}
 
 	private void givenBackground() {
-		givenBackground(null);
+		givenBackground(null, CameraFacing.BACK);
 	}
 
-	private void givenBackground(String roomLayout) {
-		when(imageClient.generateWith(MODEL,
-				backgroundPrompt(roomLayout), List.of(), "16:9")).thenReturn(image(BACKGROUND_BYTES));
-		when(imageStorage.store(BOOK_ID, "comic_100_bg", BACKGROUND_BYTES, "image/png"))
-				.thenReturn("comic_100_bg.png");
-		when(imageStorage.read(BOOK_ID, "comic_100_bg.png")).thenReturn(BACKGROUND_BYTES);
+	private void givenBackground(String roomLayout, CameraFacing facing) {
+		givenPlate(backgroundPrompt(roomLayout, facing), List.of(),
+				"comic_100_bg_0_" + facing.name().toLowerCase(Locale.ROOT), BACKGROUND_BYTES);
+	}
+
+	/**
+	 * Stubs one plate drawn from the prompt and references, stored under the base name and read back.
+	 */
+	private void givenPlate(String prompt, List<SourceImage> references, String baseName, byte[] bytes) {
+		when(imageClient.generateWith(MODEL, prompt, references, "16:9")).thenReturn(image(bytes));
+		when(imageStorage.store(BOOK_ID, baseName, bytes, "image/png")).thenReturn(baseName + ".png");
+		when(imageStorage.read(BOOK_ID, baseName + ".png")).thenReturn(bytes);
+	}
+
+	/**
+	 * Stubs a panel of a comic with no figures drawn from the input over the reference images.
+	 */
+	private void givenViewPanel(int index, PanelInput input, String aspectRatio, byte[]... references) {
+		var sources = Arrays.stream(references).map(bytes -> new SourceImage(bytes, "image/png")).toList();
+		when(imageClient.generateWith(MODEL, ComicPrompts.panel(STYLE, input), sources, aspectRatio))
+				.thenReturn(image(PANEL_BYTES));
+		when(imageStorage.store(BOOK_ID, "comic_100_p" + index + "_v1", PANEL_BYTES, "image/png"))
+				.thenReturn("comic_100_p" + index + "_v1.png");
 	}
 
 	/**
@@ -1250,12 +1578,13 @@ class ComicServiceImplTest {
 	private void givenDarcyLookComic(ComicScript.CastLook look) {
 		givenReadyBook();
 		givenSceneAndText();
-		givenScript(new ComicScript("an empty ballroom", List.of(new ComicScript.Panel(PanelShot.MEDIUM,
-						PanelAspect.PORTRAIT, List.of(new ComicScript.Figure("Darcy", "bows", "")), "[A] bows", "",
-						List.of(), null, " left wall ")), List.of(" window: left wall ", " "),
+		givenScript(new ComicScript(List.of(new ComicScript.Location("ballroom", "an empty ballroom",
+						List.of(" window: left wall ", " "))), List.of(new ComicScript.Panel(PanelShot.MEDIUM,
+						PanelAspect.PORTRAIT, 0, List.of(new ComicScript.Figure("Darcy", "bows", "")), "[A] bows", "",
+						List.of(), null, CameraFacing.LEFT)),
 				List.of(look, new ComicScript.CastLook("Nobody", "a hat", "", "", true, false))));
 		givenStyleAndSetting();
-		givenBackground("window: left wall");
+		givenBackground("window: left wall", CameraFacing.LEFT);
 	}
 
 	private void givenDarcyPortrait() {
@@ -1281,7 +1610,8 @@ class ComicServiceImplTest {
 		all.addAll(List.of(references));
 		when(imageClient.generateWith(MODEL,
 				ComicPrompts.panel(STYLE, new PanelInput(PanelShot.MEDIUM, "[A] bows", null,
-				List.of(figure), 1, null, "window: left wall", "left wall", SETTING, null)), all, "3:4"))
+				List.of(figure), 1, CameraFacing.LEFT, null, "window: left wall", CameraFacing.LEFT, SETTING, null)), all,
+				"3:4"))
 				.thenReturn(image(PANEL_BYTES));
 		when(imageStorage.store(BOOK_ID, "comic_100_p0_v1", PANEL_BYTES, "image/png"))
 				.thenReturn("comic_100_p0_v1.png");
@@ -1294,10 +1624,10 @@ class ComicServiceImplTest {
 		var source = givenFinishedComic(ComicStatus.READY);
 		source.setUserPrompt("the insult");
 		source.setScriptModel(SCRIPT_MODEL);
-		source.setBackgroundDescription("an empty ballroom");
-		source.setRoomLayout("window: left wall");
+		locations.put(800L, ComicLocation.builder().id(800L).comicId(COMIC_ID).locationIndex(0)
+				.description("an empty ballroom").roomLayout("window: left wall").build());
 		var panel = givenPanel(source);
-		panel.setCameraFacing("left wall");
+		panel.setCameraFacing(CameraFacing.LEFT);
 		figures.put(300L, ComicPanelCharacter.builder().id(300L).panelId(panel.getId()).label("A").name("Stranger")
 				.pose("bows").description("a tall soldier").build());
 		lines.put(400L, ComicPanelLine.builder().id(400L).panelId(panel.getId()).lineIndex(0).text("Bah!").build());
@@ -1308,18 +1638,38 @@ class ComicServiceImplTest {
 	}
 
 	private Comic givenFinishedComic(ComicStatus status) {
-		var comic = Comic.builder().id(COMIC_ID).bookId(BOOK_ID).sceneId(SCENE_ID).status(status).styleId(1L)
-				.backgroundStatus(ImageStatus.READY).backgroundFileName("comic_100_bg.png")
-				.backgroundMimeType("image/png").build();
+		var comic = Comic.builder().id(COMIC_ID).bookId(BOOK_ID).sceneId(SCENE_ID).status(status).styleId(1L).build();
 		comics.put(COMIC_ID, comic);
+		backgrounds.put(700L, ComicBackground.builder().id(700L).comicId(COMIC_ID).bookId(BOOK_ID).locationIndex(0)
+				.facing(CameraFacing.BACK).status(ImageStatus.READY).fileName("comic_100_bg.png").mimeType("image/png")
+				.build());
 		return comic;
 	}
 
 	private ComicPanel givenPanel(Comic comic) {
 		var panel = ComicPanel.builder().id(200L).comicId(comic.getId()).panelIndex(0).shot(PanelShot.WIDE)
-				.aspect(PanelAspect.WIDE).composition("a ballroom").build();
+				.aspect(PanelAspect.WIDE).composition("a ballroom").backgroundId(700L).build();
 		panels.put(panel.getId(), panel);
 		return panel;
+	}
+
+	/**
+	 * A finished comic whose first panel has a READY version 1 and a FAILED version 2, and a second WIDE panel showing
+	 * "a door" with the camera facing and plate given, in a room with a door on its front wall.
+	 */
+	private ComicPanel givenSecondPanel(CameraFacing facing, Long backgroundId) {
+		var comic = givenFinishedComic(ComicStatus.READY);
+		var first = givenPanel(comic);
+		var second = ComicPanel.builder().id(201L).comicId(COMIC_ID).panelIndex(1).shot(PanelShot.WIDE)
+				.aspect(PanelAspect.WIDE).composition("a door").cameraFacing(facing).backgroundId(backgroundId).build();
+		panels.put(second.getId(), second);
+		images.put(498L, ComicPanelImage.builder().id(498L).panelId(first.getId()).comicId(COMIC_ID).bookId(BOOK_ID)
+				.version(1).status(ImageStatus.READY).fileName("comic_100_p0_v1.png").mimeType("image/png").build());
+		images.put(499L, ComicPanelImage.builder().id(499L).panelId(first.getId()).comicId(COMIC_ID).bookId(BOOK_ID)
+				.version(2).status(ImageStatus.FAILED).build());
+		locations.put(800L, ComicLocation.builder().id(800L).comicId(COMIC_ID).locationIndex(0)
+				.description("an empty ballroom").roomLayout("door: front wall").build());
+		return second;
 	}
 
 	/**
@@ -1334,8 +1684,8 @@ class ComicServiceImplTest {
 	}
 
 	private static String ballroomPrompt() {
-		return ComicPrompts.panel(STYLE, new PanelInput(PanelShot.WIDE, "a ballroom", null, List.of(), 1, null, null,
-				null, null, null));
+		return ComicPrompts.panel(STYLE, new PanelInput(PanelShot.WIDE, "a ballroom", null, List.of(), 1,
+				CameraFacing.BACK, null, null, null, null, null));
 	}
 
 	private static byte[] png(java.awt.image.BufferedImage image) {
@@ -1343,12 +1693,12 @@ class ComicServiceImplTest {
 	}
 
 	private static String backgroundPrompt() {
-		return backgroundPrompt(null);
+		return backgroundPrompt(null, CameraFacing.BACK);
 	}
 
-	private static String backgroundPrompt(String roomLayout) {
+	private static String backgroundPrompt(String roomLayout, CameraFacing facing) {
 		return ComicPrompts.background(STYLE, SETTING, "Assembly rooms", TimeOfDay.EVENING, "an empty ballroom",
-				roomLayout);
+				roomLayout, facing);
 	}
 
 	private static ComicScriptInput scriptInput() {
@@ -1372,7 +1722,7 @@ class ComicServiceImplTest {
 						List.of(new ComicScript.Figure("Mr. Darcy", "stands stiffly by Elizabeth", "")),
 						"[A] watches Elizabeth dance", List.of(new ComicScript.Line("Darcy", "She is tolerable")),
 						"He looked at her."),
-				new ComicScript.Panel(PanelShot.CLOSE_UP, null,
+				new ComicScript.Panel(PanelShot.CLOSE_UP, null, null,
 						List.of(new ComicScript.Figure("Elizabeth", "laughs", "ignored for known characters"),
 								new ComicScript.Figure("Stranger", "watches", " young man in a red coat ")),
 						"[A] laughs while [B] watches", "two footmen",
@@ -1383,12 +1733,25 @@ class ComicServiceImplTest {
 	}
 
 	private static ComicScript script(String background, List<ComicScript.Panel> panels) {
-		return new ComicScript(background, panels, List.of(), List.of());
+		return new ComicScript(List.of(new ComicScript.Location("ballroom", background, List.of())), panels,
+				List.of());
 	}
 
 	private static ComicScript.Panel panel(PanelShot shot, PanelAspect aspect, List<ComicScript.Figure> figures,
 										   String composition, List<ComicScript.Line> dialog, String sourceQuote) {
-		return new ComicScript.Panel(shot, aspect, figures, composition, "", dialog, sourceQuote, null);
+		return new ComicScript.Panel(shot, aspect, null, figures, composition, "", dialog, sourceQuote, null);
+	}
+
+	private static ComicScript.Panel viewPanel(PanelShot shot, PanelAspect aspect, int location, CameraFacing facing,
+											   String composition) {
+		return new ComicScript.Panel(shot, aspect, location, List.of(), composition, "", List.of(), null, facing);
+	}
+
+	private static ComicBackgroundDto readyBackground(Long id, int locationIndex, CameraFacing facing,
+													  Long sourceBackgroundId) {
+		return ComicBackgroundDto.builder().id(id).locationIndex(locationIndex).facing(facing)
+				.sourceBackgroundId(sourceBackgroundId).status(ImageStatus.READY).model(MODEL).costUsd(IMAGE_COST)
+				.imageUrl("/api/comic-backgrounds/" + id).build();
 	}
 
 	private static ComicScene scene(Long bookId, Integer start, Integer end) {

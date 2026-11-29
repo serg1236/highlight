@@ -8,6 +8,7 @@ import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 
 @Data
 @Builder
@@ -50,6 +51,18 @@ public class ComicPanelImageDto {
 	 * Where speech bubbles can go; null when the image is not READY or has no low-detail area.
 	 */
 	private BubbleAreaDto bubbleArea;
+
+	/**
+	 * The reader's bubbles in line order; null when the image has no bubble area or they were never edited (lay them
+	 * out from the bubble area then).
+	 */
+	private List<BubbleDto> bubbles;
+
+	/**
+	 * The reader's caption lines in line order; null when the image has a bubble area or they were never edited
+	 * (show the panel's dialog lines then).
+	 */
+	private List<CaptionDto> captions;
 
 	private Instant createdAt;
 
