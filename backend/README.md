@@ -5,7 +5,11 @@ Haiku 5.5 by default) to build the material an illustration pipeline needs: a ci
 a location catalogue and the book's world setting. For each named character who speaks, acts or is described, it stores
 name aliases, sex (`MALE`, `FEMALE` or `UNDEFINED` when the text doesn't make it clear), plus appearance, clothing and
 role (occupation, social class) observations. Appearance and clothing are the priority, with each garment and accessory
-as its own observation; role is limited to one occupation and one social class per character per chunk. Appearance and
+as its own observation. Every garment put on or taken off is its own observation flagged `explicitChange`, filed under
+the category of what it replaces (a dressing-gown is `OUTERWEAR`); a garment taken off and not replaced is recorded as
+the bare state ("no cravat"). For ghosts, creatures and other non-human beings every stated feature is kept: proportions,
+light they give off, bare body parts, objects they carry. Role is limited to one occupation and one social class per
+character per chunk. Appearance and
 clothing must be stated by the text; role and age may be implied by it and are then flagged `inferred`. A passing state
 (an injury, bruise, blood, dirt, or wet, stained or torn clothes; not scars or tattoos) is flagged `temporary` and lasts
 only until the end of the scene it is stated in. Books extracted before this flag existed have none. Each observation
@@ -66,10 +70,19 @@ For AI/agent conventions (rules, skills), see [`CLAUDE.md`](../CLAUDE.md).
       `sceneId` when the pick is wrong. When both are given, the prompt guides the script, for example to adapt only
       part of the scene.
     - `GET /api/books/{id}/comics` lists the book's comics, newest first, without panels.
-    - `GET /api/comics/{id}` returns the comic with its panels in reading order: shot, aspect, composition, visible
+    - `GET /api/comics/{id}` returns the comic with its `roomLayout` and its panels in reading order: shot, aspect,
+      composition, `cameraFacing`, visible
       characters (label A/B/C, name, `characterId`, `portraitId`, pose), dialog lines (speaker, verbatim text, book
-      offsets), source quote and every image version. Show the highest READY version of each panel.
+      offsets), source quote and every image version. Show the highest READY version of each panel. A READY image has
+      a `bubbleArea` (`x`, `y`, `width`, `height` as 0–1 fractions from the top-left) marking its largest low-detail
+      area for speech bubbles, or null when it has none, plus `reviewScore` (0–100, null when not reviewed) and
+      `attempts` (drawings made for it; only the best is kept).
     - `DELETE /api/comics/{id}` deletes the comic, and its image files after the delete commits.
+    - `POST /api/comics/{id}/redraw` with an optional body `{"imageModel": "..."}` queues a **new** comic that copies
+      the comic's script (panels, characters, dialog, room layout, looks) and draws it again without a Claude call,
+      and returns **202** with it (`sourceComicId` set). `imageModel` must be one of `highlight.comic.image.models`
+      (**400** otherwise; default `highlight.comic.image.model`). Use it to compare image models or prompt changes on
+      the same script. **409** while the comic is not `READY` or `FAILED`, or when it has no panels or lost its scene.
     - `POST /api/panels/{id}/images` with an optional body `{"prompt": "..."}` (at most 500 characters) queues the next
       image version of the panel and returns **202**.
     - `GET /api/comics/{id}/background` and `GET /api/panel-images/{id}` return image bytes (`Cache-Control:
@@ -162,9 +175,13 @@ For AI/agent conventions (rules, skills), see [`CLAUDE.md`](../CLAUDE.md).
     3. Each portrait belongs to a slot: a character and a story offset. The base portrait is offset `0` and shows the
        character at the end of their first scene. A category not observed by then falls back to the earliest observation of
        the book ([`CharacterStates`](src/main/java/com/highlight/service/support/CharacterStates.java)), never to a
-       `temporary` one. Such a fallback is marked `(later)` in the description prompt: Haiku takes only lasting traits from it (hair, eyes, build,
+       `temporary` one. Observations of one category stated in one passage (each within 1000 characters of the previous,
+       none an `explicitChange`) are all kept, so a belt and a branch carried in the hand are both drawn; a later passage
+       or an explicit change replaces them. Such a fallback is marked `(later)` in the description prompt: Haiku takes only lasting traits from it (hair, eyes, build,
        permanent scars) and ignores temporary states such as injuries or bloodstained clothes, and it never layers
-       garments that replace each other.
+       garments that replace each other. In a supernatural or fantasy setting, or for a plainly non-human being, it
+       keeps every unusual feature, never dresses body parts the text calls bare, and never fills in a detail that makes
+       the being ordinary.
     4. A look is stored at its change point: the offset of the latest appearance or clothing observation at the
        requested offset, or the end of the scene where a `temporary` one that was still shown expired, whichever is
        later. Once a temporary state expires, its category shows its previous observation again. A state that has not changed since the base portrait's offset is served by the base portrait.
@@ -183,7 +200,12 @@ For AI/agent conventions (rules, skills), see [`CLAUDE.md`](../CLAUDE.md).
        "first meeting" work. A scene without located offsets cannot be drawn (**409**).
     2. The job then runs on the `comic-N` executor (`concurrent-comics` threads) with status `SCRIPTING`: one Sonnet call
        ([`ClaudeComicScriptClient`](src/main/java/com/highlight/ai/ClaudeComicScriptClient.java)) gets the scene text,
-       `context-chars` of text before and after it, the location, time of day, setting, cast and the prompt. It goes
+       `context-chars` of text before and after it, the location, time of day, setting, the prompt, and the cast with
+       the book's looks at the scene's start (what their portraits show). Besides the panels, it writes a continuity
+       sheet: a room layout (fixed objects and their walls, seen from the establishing view), the wall each panel's
+       camera faces, and each visible cast member's look in this scene (outfit by common sense, such as nightclothes in
+       bed; distinctive features; props by shape) with whether it differs from the portrait and whether the scene gives
+       them another body. Looks are stored per comic in `comic_character_look`, never as portrait versions. It goes
        through the beta endpoint with server-side refusal fallbacks (`fallbacks: "default"`), so a scene the model's
        safety classifiers decline can still be answered by a fallback model. A script with the wrong panel count or
        no background description fails the comic.
@@ -197,22 +219,56 @@ For AI/agent conventions (rules, skills), see [`CLAUDE.md`](../CLAUDE.md).
        that is still being drawn). A character whose portrait fails is drawn without a reference image, from a
        text description instead: the book's appearance, clothing and role at the scene's start. A person the
        catalogue does not know is described by the script once and drawn the same way in every panel.
-    5. `DRAWING_BACKGROUND`: one Gemini call draws the empty location in 16:9. If it fails, the comic fails.
-    6. `DRAWING_PANELS`: every panel is one job on the `portrait-N` executor, so comics and portraits share
-       `image.parallelism`. The prompt ([`ComicPrompts`](src/main/java/com/highlight/service/support/ComicPrompts.java))
-       sends the background as image 1 and the portraits as the next images, refers to characters only as
-       "person A/B/C", asks for the panel's shot and aspect ratio, and keeps the top fifth free for speech bubbles.
-    7. The comic becomes `READY` when every panel has finished, or `FAILED` with the first error when all panels
+    5. `DRAWING_BACKGROUND`: one Gemini call draws the empty location in 16:9, facing the back wall of the room
+       layout, while the job waits for the portraits. If it fails, the comic fails. Meanwhile every character whose
+       look differs from their READY portrait gets a **scene look** image: an edit of the portrait into the scene's
+       clothes, features and props, or, when the scene changes their body (a child where the portrait shows an adult),
+       a new reference drawn from the look's text. A failed look is logged; its panels use the portrait with the look
+       as text. A character without a portrait gets the look as text only.
+    6. `DRAWING_PANELS` (every image of a comic, background and looks included, uses the comic's `imageModel`): every
+       panel is one job on the `portrait-N` executor, so comics and portraits share
+       `image.parallelism`. The first panel is drawn first; the others follow in parallel with its newest READY image
+       as a reference for the room and the people (a regenerated later panel uses it too). The prompt
+       ([`ComicPrompts`](src/main/java/com/highlight/service/support/ComicPrompts.java)) sends the background as
+       image 1, then the first panel, then each character's scene look or portrait, refers to characters only as
+       "person A/B/C", gives the room layout and the wall the camera faces, asks for the panel's shot and aspect ratio,
+       and asks for a full-bleed image at the start and the end (page layout words such as "comic page" are stripped
+       from the style).
+    7. **Check and repair** ([`PanelReviewLoop`](src/main/java/com/highlight/service/support/PanelReviewLoop.java),
+       when `highlight.comic.review.enabled`): every drawn panel is reviewed by Claude with vision
+       ([`ClaudePanelReviewClient`](src/main/java/com/highlight/ai/ClaudePanelReviewClient.java)) against a checklist
+       built from its script: who is in it and how each looks, the action, the camera's wall and room layout, and no
+       text, frame or malformed bodies. Each item passes or fails as CRITICAL, MAJOR or MINOR. A drawing with no
+       critical failure and at least `accept-score` is kept. Otherwise the next attempt edits the drawing when the
+       review names one fix (clothing, a prop, removing text or a frame), or draws the panel again told the faults,
+       up to `max-attempts` drawings per panel, or until the comic's image cost reaches `max-image-cost-per-comic`.
+       The best drawing is kept (no critical failure first, then the higher score). A failed review keeps the drawing
+       unreviewed; a panel never fails because of its review. Every attempt is stored in `comic_panel_attempt` with
+       its score, verdicts, fix and costs, but only the kept drawing is stored as a file. A regenerated panel goes
+       through the same loop.
+    8. Every drawn image, background included, goes through
+       [`FrameDetector`](src/main/java/com/highlight/service/support/FrameDetector.java), which finds frame lines,
+       margins and plain bands from the pixels. A thin frame is cropped away (the image is then a few percent
+       smaller, at the same aspect ratio); a frame that cannot be cropped without losing more than 8% of the drawing,
+       such as a plain band across the top, makes one more Gemini call, and its image is kept even if it is framed too.
+       Both calls are billed to the image. [`QuietRegionFinder`](src/main/java/com/highlight/service/support/QuietRegionFinder.java)
+       then stores the panel's `bubbleArea`.
+    9. The comic becomes `READY` when every panel has finished, or `FAILED` with the first error when all panels
        failed. A regenerated panel that succeeds makes such a comic `READY` again. Regeneration is allowed only once
        the comic is `READY` or `FAILED` (**409** otherwise).
-    8. Files are `<root>/book<bookId>/comic_<comicId>_bg.<ext>` and `comic_<comicId>_p<index>_v<version>.<ext>`.
+    10. Files are `<root>/book<bookId>/comic_<comicId>_bg.<ext>`, `comic_<comicId>_look_<characterId>.<ext>` and
+       `comic_<comicId>_p<index>_v<version>.<ext>`.
 - **Cost:** after every call, [`CostCalculator`](src/main/java/com/highlight/service/support/CostCalculator.java) prices
   the API-reported `input_tokens` / `output_tokens` (thinking included) with the configured rates. A call whose prompt
   exceeds `long-context-threshold` is priced entirely at the long-context rates. Totals accumulate on the book as the
-  job runs. Image calls are priced the same way with `highlight.image.pricing` and summed in `imageCostUsd`, while
-  `costUsd` keeps covering the Claude calls, including portrait descriptions. The comic script is priced with
+  job runs. Image calls are priced the same way and summed in `imageCostUsd`: portraits with `highlight.image.pricing`,
+  comic images with the price of the comic's own model in `highlight.comic.image.models` (recorded as `imageModel` on
+  the comic and `model` on each image; a comic whose model is no longer listed falls back to the default), while
+  `costUsd` keeps covering the Claude calls, including portrait descriptions and panel reviews (priced with
+  `highlight.comic.review.pricing`). The comic script is priced with
   `highlight.comic.script-pricing` (when the fallback model answers, this is only an estimate). Every comic also keeps
-  its own totals, which are added to the book's. These are estimates; the Anthropic Console
+  its own totals, which are added to the book's (only `ComicRepository.addUsage` changes them, so concurrent image jobs
+  never overwrite each other's sums). These are estimates; the Anthropic Console
   and Google's billing are the source of truth.
 - **Error handling:**
     - Unsupported extension or unparseable file → **400**; unknown id → **404**; file over the size limit → **413**.
@@ -263,6 +319,14 @@ For AI/agent conventions (rules, skills), see [`CLAUDE.md`](../CLAUDE.md).
 | `highlight.comic.script-pricing.*`                                       | USD per 1M tokens of the script model, same fields as `anthropic.pricing` (no env-var override, `2.00` / `10.00`, no long-context tier) |
 | `highlight.comic.context-chars`                                          | Characters of book text sent before and after the scene (no env-var override, `1500`)                                             |
 | `highlight.comic.concurrent-comics`                                      | Comics generated at once; their images share `image.parallelism` (no env-var override, `2`)                                      |
+| `highlight.comic.image.model`                                            | Image model of new comics: background, scene looks and panels (`GEMINI_COMIC_IMAGE_MODEL`, default `gemini-3-pro-image`); must be listed in `models`, or the app does not start |
+| `highlight.comic.image.models[*].name` / `.pricing.input` / `.pricing.output` | Image models a comic may be drawn with (a redraw can pick one) and their USD per 1M tokens (no env-var override; `gemini-3.1-flash-image` `0.30` / `30.00`, `gemini-3-pro-image` `2.00` / `120.00`, the Pro rates from third-party listings: check ai.google.dev/pricing) |
+| `highlight.comic.review.enabled`                                         | Check every drawn panel and edit or redraw it (`COMIC_REVIEW_ENABLED`, default `true`)                                              |
+| `highlight.comic.review.model` / `.effort`                               | Claude model with vision that reviews panels (`ANTHROPIC_COMIC_REVIEW_MODEL`, default `claude-sonnet-5-5`) and its effort (no env-var override, `low`) |
+| `highlight.comic.review.pricing.*`                                       | USD per 1M tokens of the review model, same fields as `anthropic.pricing` (no env-var override, `2.00` / `10.00`)                  |
+| `highlight.comic.review.max-attempts`                                    | Drawings per panel, the first included, 1–5 (no env-var override, `3`)                                                             |
+| `highlight.comic.review.accept-score`                                    | Least review score (0–100) of a drawing without critical failures that is kept at once (no env-var override, `80`)                 |
+| `highlight.comic.review.max-image-cost-per-comic`                        | No more attempts once the comic's image cost reaches this many USD; `0` means no limit (no env-var override, `1.50`)               |
 | `highlight.storage.root`                                                 | Folder for image files, one `book<id>` folder per book (`STORAGE_ROOT`, default `./data`)                                          |
 
 Keep all three `pricing` blocks in sync with the configured models; check the image rates against ai.google.dev/pricing.
@@ -340,8 +404,11 @@ curl http://localhost:8080/api/comics/1
 5–10 scene chunks (`chunksTotal` counts both) and costs about $0.08–0.16 at the default Haiku rates (the text is read
 twice, once by each pass; thinking tokens are billed as output, so `medium` effort on the character pass adds about a
 cent). Text in Cyrillic script (such as Ukrainian) needs roughly twice as many tokens. The 8 eager portraits add roughly
-$0.3–0.6 per book at the default image rates. A comic costs roughly $0.3–0.8: about $0.05 for the Sonnet script and
-up to 11 images (background and panels), plus any portraits it has to generate.
+$0.3–0.6 per book at the default image rates. A comic costs roughly $0.4–1 with `gemini-3.1-flash-image` and
+$1.3–3 with `gemini-3-pro-image` (about $0.14 per Pro image): about $0.05 for the Sonnet script, up to 11 images
+(background and panels), one scene look per character whose portrait does not fit the scene, one more image per panel
+drawn again for a frame or by the review loop, about $0.02 per panel review, plus any portraits it has to generate.
+`highlight.comic.review.max-image-cost-per-comic` caps the extra attempts, not the first drawings.
 
 ## Project layout
 
@@ -352,11 +419,11 @@ up to 11 images (background and panels), plus any portraits it has to generate.
 | HTTP layer               | [`controller/`](src/main/java/com/highlight/controller)                                                                                                                                                                                                                                            |
 | Parsing                  | [`parser/`](src/main/java/com/highlight/parser)                                                                                                                                                                                                                                                    |
 | Image calls              | [`GeminiImageClient`](src/main/java/com/highlight/ai/GeminiImageClient.java), [`PortraitPrompts`](src/main/java/com/highlight/service/support/PortraitPrompts.java) |
-| Comics                   | [`ComicServiceImpl`](src/main/java/com/highlight/service/impl/ComicServiceImpl.java), [`ComicSceneLoader`](src/main/java/com/highlight/service/support/ComicSceneLoader.java), [`ComicPrompts`](src/main/java/com/highlight/service/support/ComicPrompts.java), [`ClaudeComicScriptClient`](src/main/java/com/highlight/ai/ClaudeComicScriptClient.java), [`ClaudeSceneSelectionClient`](src/main/java/com/highlight/ai/ClaudeSceneSelectionClient.java) |
+| Comics                   | [`ComicServiceImpl`](src/main/java/com/highlight/service/impl/ComicServiceImpl.java), [`ComicSceneLoader`](src/main/java/com/highlight/service/support/ComicSceneLoader.java), [`ComicPrompts`](src/main/java/com/highlight/service/support/ComicPrompts.java), [`PanelReviewLoop`](src/main/java/com/highlight/service/support/PanelReviewLoop.java), [`ClaudePanelReviewClient`](src/main/java/com/highlight/ai/ClaudePanelReviewClient.java), [`FrameDetector`](src/main/java/com/highlight/service/support/FrameDetector.java), [`QuietRegionFinder`](src/main/java/com/highlight/service/support/QuietRegionFinder.java), [`ClaudeComicScriptClient`](src/main/java/com/highlight/ai/ClaudeComicScriptClient.java), [`ClaudeSceneSelectionClient`](src/main/java/com/highlight/ai/ClaudeSceneSelectionClient.java) |
 | Portraits                | [`PortraitServiceImpl`](src/main/java/com/highlight/service/impl/PortraitServiceImpl.java), [`PortraitSubjectLoader`](src/main/java/com/highlight/service/support/PortraitSubjectLoader.java), [`FileSystemImageStorage`](src/main/java/com/highlight/service/support/FileSystemImageStorage.java) |
 | Claude calls and prompts | [`ClaudeStructuredCaller`](src/main/java/com/highlight/ai/ClaudeStructuredCaller.java), [`ClaudeCharacterExtractionClient`](src/main/java/com/highlight/ai/ClaudeCharacterExtractionClient.java), [`ClaudeSceneExtractionClient`](src/main/java/com/highlight/ai/ClaudeSceneExtractionClient.java) |
 | Services                 | [`service/`](src/main/java/com/highlight/service), [`service/impl/`](src/main/java/com/highlight/service/impl)                                                                                                                                                                                     |
 | Extraction helpers       | [`service/support/`](src/main/java/com/highlight/service/support)                                                                                                                                                                                                                                  |
 | Entities                 | [`entity/`](src/main/java/com/highlight/entity)                                                                                                                                                                                                                                                    |
 | Repositories             | [`repository/`](src/main/java/com/highlight/repository)                                                                                                                                                                                                                                            |
-| Schema                   | [`db/migration/`](src/main/resources/db/migration) (`V1__init.sql`, `V2__character_sex.sql`, `V3__scenes_setting_roles.sql`, `V4__extraction_phase_statuses.sql`, `V5__character_portraits.sql`, `V6__temporary_observations.sql`, `V7__comics.sql`)                                                                                                                                  |
+| Schema                   | [`db/migration/`](src/main/resources/db/migration) (`V1__init.sql`, `V2__character_sex.sql`, `V3__scenes_setting_roles.sql`, `V4__extraction_phase_statuses.sql`, `V5__character_portraits.sql`, `V6__temporary_observations.sql`, `V7__comics.sql`, `V8__comic_panel_bubble_area.sql`, `V9__comic_continuity.sql`, `V10__comic_image_model.sql`, `V11__comic_panel_review.sql`)                                                                                                                                  |

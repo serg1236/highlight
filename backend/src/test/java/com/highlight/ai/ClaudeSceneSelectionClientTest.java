@@ -5,6 +5,7 @@ import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.highlight.config.AnthropicProperties;
 import com.highlight.config.ComicProperties;
+import com.highlight.config.ImageProperties;
 import com.highlight.entity.TimeOfDay;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,8 +24,15 @@ class ClaudeSceneSelectionClientTest {
 
 	private static final String MODEL = "claude-haiku-5-5";
 
+	private static final ComicProperties.Image IMAGE = new ComicProperties.Image("gemini-3.1-flash-image",
+			List.of(new ComicProperties.ImageModel("gemini-3.1-flash-image", new ImageProperties.Pricing(
+					BigDecimal.ONE, BigDecimal.ONE))));
+
 	private static final AnthropicProperties.Pricing PRICING = new AnthropicProperties.Pricing(BigDecimal.ONE,
 			BigDecimal.ONE, 100_000, BigDecimal.ONE, BigDecimal.ONE);
+
+	private static final ComicProperties.Review REVIEW = new ComicProperties.Review(false, "claude-sonnet-5-5", "low",
+			PRICING, 3, 80, BigDecimal.ZERO);
 
 	private WireMockServer server;
 
@@ -43,7 +51,7 @@ class ClaudeSceneSelectionClientTest {
 				.build();
 		var properties = new AnthropicProperties("test-key", server.baseUrl(), MODEL, 32000,
 				new AnthropicProperties.Effort("medium", "low"), Duration.ofSeconds(30), 0, PRICING);
-		var comicProperties = new ComicProperties("claude-sonnet-5-5", "medium", "high", PRICING, 1500, 1);
+		var comicProperties = new ComicProperties("claude-sonnet-5-5", "medium", "high", PRICING, 1500, 1, IMAGE, REVIEW);
 		client = new ClaudeSceneSelectionClient(new ClaudeStructuredCaller(anthropicClient, properties),
 				comicProperties);
 	}

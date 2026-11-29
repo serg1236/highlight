@@ -51,6 +51,17 @@ public class ComicController {
 		return ResponseEntity.noContent().build();
 	}
 
+	/**
+	 * Queues a new comic drawn again from this comic's script, optionally with another image model; poll the
+	 * returned comic until it is READY or FAILED.
+	 */
+	@PostMapping("/comics/{comicId}/redraw")
+	public ResponseEntity<ComicDto> redraw(@PathVariable Long comicId,
+										   @Valid @RequestBody(required = false) ComicRedrawRequest request) {
+		var imageModel = request == null ? null : request.getImageModel();
+		return ResponseEntity.status(HttpStatus.ACCEPTED).body(comicService.redraw(comicId, imageModel));
+	}
+
 	@PostMapping("/panels/{panelId}/images")
 	public ResponseEntity<ComicPanelImageDto> regeneratePanel(@PathVariable Long panelId,
 															  @Valid @RequestBody(required = false) PanelImageRequest request) {

@@ -25,6 +25,11 @@ public class ComicPanelDto {
 
 	private String composition;
 
+	/**
+	 * Which wall or side of the location the camera looks at; null when unknown.
+	 */
+	private String cameraFacing;
+
 	private String extras;
 
 	private String sourceQuote;

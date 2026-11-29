@@ -125,6 +125,27 @@ class GeminiImageClientTest {
 				.withRequestBody(matchingJsonPath("$.generationConfig.imageConfig.aspectRatio", equalTo("16:9"))));
 	}
 
+	@Test
+	void generateWith_otherModel_callsThatModel() {
+		// given
+		var endpoint = "/v1beta/models/gemini-3-pro-image:generateContent";
+		server.stubFor(post(urlPathEqualTo(endpoint)).willReturn(aResponse()
+				.withHeader("Content-Type", "application/json")
+				.withBody("""
+						{"candidates":[{"content":{"role":"model","parts":[
+						{"inlineData":{"mimeType":"image/png","data":"%s"}}]},"finishReason":"STOP"}]}"""
+						.formatted(base64(IMAGE)))));
+
+		// when
+		var actual = client.generateWith("gemini-3-pro-image", "draw panel", List.of(), "1:1");
+
+		// then
+		assertEquals(new GeneratedImage(actual.bytes(), "image/png", 0, 0), actual);
+		server.verify(postRequestedFor(urlPathEqualTo(endpoint))
+				.withRequestBody(matchingJsonPath("$.generationConfig.imageConfig.aspectRatio", equalTo("1:1"))));
+		server.verify(0, postRequestedFor(urlPathEqualTo(ENDPOINT)));
+	}
+
 	@ParameterizedTest
 	@CsvSource(delimiter = '|', value = {
 			"{\"candidates\":[{\"content\":{\"parts\":[]},\"finishReason\":\"IMAGE_SAFETY\"}]}"

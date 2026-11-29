@@ -5,11 +5,11 @@ import com.highlight.ai.ComicScriptInput.CastMember;
 import com.highlight.ai.ImageGenerationClient.SourceImage;
 import com.highlight.config.AppConfig;
 import com.highlight.config.ComicProperties;
-import com.highlight.config.ImageProperties;
 import com.highlight.dto.*;
 import com.highlight.entity.*;
 import com.highlight.event.ComicDeletedEvent;
 import com.highlight.exception.ConflictException;
+import com.highlight.exception.InvalidRequestException;
 import com.highlight.exception.NoMatchingSceneException;
 import com.highlight.exception.ResourceNotFoundException;
 import com.highlight.repository.*;
@@ -37,9 +37,14 @@ import java.util.stream.Stream;
 
 /**
  * Generates comics. The request picks the scene (from a prompt, with one Claude call) and queues a job on the comic
- * executor. The job writes the script, waits for the portraits of the visible characters at the scene's offset,
- * draws the empty background and then every panel in parallel; image calls run on the portrait executor, so they
- * share its parallelism with portraits. A failed panel fails only itself.
+ * executor. The job writes the script with its continuity sheet (room layout, each character's look in the scene),
+ * draws the empty background while it waits for the portraits of the visible characters at the scene's offset,
+ * then draws a scene look for every character whose portrait does not fit the scene, then the first panel, and then
+ * the other panels in parallel with the first one as an extra reference. Image calls run on the portrait executor,
+ * so they share its parallelism with portraits. A failed panel or look fails only itself. Every drawn image goes
+ * through the {@link FrameDetector}: a frame is cropped away, or the image is drawn once more when cropping would lose
+ * too much. A comic is drawn with its own image model (the configured default, or one picked for a redraw), priced on
+ * its own.
  */
 @Slf4j
 @Service
@@ -68,6 +73,8 @@ public class ComicServiceImpl implements ComicService {
 
 	private final ComicPanelImageRepository panelImageRepository;
 
+	private final ComicCharacterLookRepository lookRepository;
+
 	private final BookRepository bookRepository;
 
 	private final BookContentRepository contentRepository;
@@ -94,11 +101,15 @@ public class ComicServiceImpl implements ComicService {
 
 	private final QuoteLocator quoteLocator;
 
+	private final FrameDetector frameDetector;
+
+	private final QuietRegionFinder quietRegionFinder;
+
+	private final PanelReviewLoop reviewLoop;
+
 	private final CostCalculator costCalculator;
 
 	private final ComicProperties comicProperties;
-
-	private final ImageProperties imageProperties;
 
 	private final ApplicationEventPublisher eventPublisher;
 
@@ -109,14 +120,16 @@ public class ComicServiceImpl implements ComicService {
 	public ComicServiceImpl(ComicRepository comicRepository, ComicPanelRepository panelRepository,
 							ComicPanelCharacterRepository panelCharacterRepository,
 							ComicPanelLineRepository lineRepository, ComicPanelImageRepository panelImageRepository,
+							ComicCharacterLookRepository lookRepository,
 							BookRepository bookRepository, BookContentRepository contentRepository,
 							CharacterPortraitRepository portraitRepository, ImageStyleRepository styleRepository,
 							BookSettingRepository settingRepository, ComicSceneLoader sceneLoader,
 							PortraitSubjectLoader subjectLoader, SceneSelectionClient selectionClient,
 							ComicScriptClient scriptClient, ImageGenerationClient imageClient,
 							PortraitService portraitService, ImageStorage imageStorage, QuoteLocator quoteLocator,
+							FrameDetector frameDetector, QuietRegionFinder quietRegionFinder, PanelReviewLoop reviewLoop,
 							CostCalculator costCalculator, ComicProperties comicProperties,
-							ImageProperties imageProperties, ApplicationEventPublisher eventPublisher,
+							ApplicationEventPublisher eventPublisher,
 							@Qualifier(AppConfig.COMIC_EXECUTOR) Executor comicExecutor,
 							@Qualifier(AppConfig.PORTRAIT_EXECUTOR) Executor imageExecutor) {
 		this.comicRepository = comicRepository;
@@ -124,6 +137,7 @@ public class ComicServiceImpl implements ComicService {
 		this.panelCharacterRepository = panelCharacterRepository;
 		this.lineRepository = lineRepository;
 		this.panelImageRepository = panelImageRepository;
+		this.lookRepository = lookRepository;
 		this.bookRepository = bookRepository;
 		this.contentRepository = contentRepository;
 		this.portraitRepository = portraitRepository;
@@ -137,9 +151,11 @@ public class ComicServiceImpl implements ComicService {
 		this.portraitService = portraitService;
 		this.imageStorage = imageStorage;
 		this.quoteLocator = quoteLocator;
+		this.frameDetector = frameDetector;
+		this.quietRegionFinder = quietRegionFinder;
+		this.reviewLoop = reviewLoop;
 		this.costCalculator = costCalculator;
 		this.comicProperties = comicProperties;
-		this.imageProperties = imageProperties;
 		this.eventPublisher = eventPublisher;
 		this.comicExecutor = comicExecutor;
 		this.imageExecutor = imageExecutor;
@@ -169,6 +185,7 @@ public class ComicServiceImpl implements ComicService {
 				.userPrompt(prompt)
 				.requestedPanelCount(request.getPanelCount())
 				.selectionReason(selection == null ? null : selection.reason())
+				.imageModel(comicProperties.image().model())
 				.status(ComicStatus.PENDING)
 				.backgroundStatus(ImageStatus.PENDING)
 				.build());
@@ -228,6 +245,110 @@ public class ComicServiceImpl implements ComicService {
 		log.info("Panel image queued: imageId={}, panelId={}, comicId={}, version={}", imageId, panelId,
 				comic.getId(), image.getVersion());
 		return toImageDto(image);
+	}
+
+	@Override
+	public ComicDto redraw(Long comicId, String imageModel) {
+		var source = requireComic(comicId);
+		requireAccepting(source.getBookId());
+		if (!FINISHED_STATUSES.contains(source.getStatus())) {
+			throw new ConflictException("Comic " + comicId + " is " + source.getStatus()
+										+ "; redraw it once it has finished");
+		}
+		var panels = panelRepository.findAllByComicIdOrderByPanelIndex(comicId);
+		if (panels.isEmpty() || source.getSceneId() == null) {
+			throw new ConflictException("Comic " + comicId + " has no script or scene to redraw");
+		}
+		var model = isBlank(imageModel) ? comicProperties.image().model() : imageModel.strip();
+		if (comicProperties.image().find(model).isEmpty()) {
+			throw new InvalidRequestException("Image model " + model + " is not configured; use one of "
+											  + comicProperties.image().models().stream()
+													  .map(ComicProperties.ImageModel::name).toList());
+		}
+		var copy = comicRepository.save(Comic.builder()
+				.bookId(source.getBookId())
+				.sceneId(source.getSceneId())
+				.userPrompt(source.getUserPrompt())
+				.requestedPanelCount(source.getRequestedPanelCount())
+				.selectionReason(source.getSelectionReason())
+				.scriptModel(source.getScriptModel())
+				.backgroundDescription(source.getBackgroundDescription())
+				.roomLayout(source.getRoomLayout())
+				.imageModel(model)
+				.sourceComicId(comicId)
+				.status(ComicStatus.PENDING)
+				.backgroundStatus(ImageStatus.PENDING)
+				.build());
+		try {
+			copyScript(comicId, copy, panels);
+		} catch (RuntimeException e) {
+			markComicFailed(copy.getId(), e);
+			throw e;
+		}
+		var copyId = copy.getId();
+		CompletableFuture.runAsync(() -> runRedraw(copyId), comicExecutor);
+		log.info("Comic redraw queued: comicId={}, sourceComicId={}, imageModel={}, panels={}", copyId, comicId,
+				model, panels.size());
+		return toDto(copy, null);
+	}
+
+	/**
+	 * Copies the panels, their characters and dialog, and the characters' looks of the source comic to the copy. Only
+	 * the script is copied: portraits are attached and images drawn again.
+	 */
+	private void copyScript(Long sourceId, Comic copy, List<ComicPanel> panels) {
+		var figures = panelCharacterRepository.findAllByPanelIdInOrderByPanelIdAscLabelAsc(panels.stream()
+				.map(ComicPanel::getId).toList()).stream().collect(Collectors.groupingBy(
+				ComicPanelCharacter::getPanelId));
+		var lines = lineRepository.findAllByPanelIdInOrderByPanelIdAscLineIndexAsc(panels.stream()
+				.map(ComicPanel::getId).toList()).stream().collect(Collectors.groupingBy(ComicPanelLine::getPanelId));
+		for (var panel : panels) {
+			var panelCopy = panelRepository.save(ComicPanel.builder()
+					.comicId(copy.getId())
+					.panelIndex(panel.getPanelIndex())
+					.shot(panel.getShot())
+					.aspect(panel.getAspect())
+					.composition(panel.getComposition())
+					.extras(panel.getExtras())
+					.sourceQuote(panel.getSourceQuote())
+					.sourceStart(panel.getSourceStart())
+					.sourceEnd(panel.getSourceEnd())
+					.cameraFacing(panel.getCameraFacing())
+					.build());
+			panelCharacterRepository.saveAll(figures.getOrDefault(panel.getId(), List.of()).stream()
+					.map(figure -> ComicPanelCharacter.builder()
+							.panelId(panelCopy.getId())
+							.label(figure.getLabel())
+							.name(figure.getName())
+							.characterId(figure.getCharacterId())
+							.pose(figure.getPose())
+							.description(figure.getDescription())
+							.build())
+					.toList());
+			lineRepository.saveAll(lines.getOrDefault(panel.getId(), List.of()).stream()
+					.map(line -> ComicPanelLine.builder()
+							.panelId(panelCopy.getId())
+							.lineIndex(line.getLineIndex())
+							.speakerCharacterId(line.getSpeakerCharacterId())
+							.speakerName(line.getSpeakerName())
+							.text(line.getText())
+							.startOffset(line.getStartOffset())
+							.endOffset(line.getEndOffset())
+							.build())
+					.toList());
+		}
+		lookRepository.saveAll(lookRepository.findAllByComicId(sourceId).stream()
+				.map(look -> ComicCharacterLook.builder()
+						.comicId(copy.getId())
+						.bookId(copy.getBookId())
+						.characterId(look.getCharacterId())
+						.outfit(look.getOutfit())
+						.features(look.getFeatures())
+						.props(look.getProps())
+						.differsFromReference(look.isDiffersFromReference())
+						.bodyDiffers(look.isBodyDiffers())
+						.build())
+				.toList());
 	}
 
 	@Override
@@ -301,39 +422,92 @@ public class ComicServiceImpl implements ComicService {
 			var scene = sceneLoader.load(comic.getSceneId());
 			var sceneText = contentRepository.findExcerpt(comic.getBookId(), scene.startOffset(),
 					scene.endOffset() - scene.startOffset());
-			var script = writeScript(comic, scene, sceneText);
+			var bookLooks = new HashMap<Long, Optional<String>>();
+			var script = writeScript(comic, scene, sceneText, bookLooks);
 			var panels = savePanels(comic, scene, sceneText, script.result());
-			var portraits = requestPortraits(panels, scene.startOffset());
-
+			var looks = saveLooks(comic, scene, script.result());
 			comic = requireComic(comicId);
-			comic.setStatus(ComicStatus.DRAWING_BACKGROUND);
 			comic.setScriptModel(scriptClient.model());
 			comic.setBackgroundDescription(ComicPrompts.withoutNames(script.result().backgroundDescription().strip(),
 					names(scene)));
-			var style = styleRepository.findFirstByOrderByIdAsc()
-					.orElseThrow(() -> new IllegalStateException("No image style is configured"));
-			comic.setStyleId(style.getId());
-			comic.setBackgroundStatus(ImageStatus.GENERATING);
-			comic = comicRepository.save(comic);
-			drawBackground(comic, scene, style);
-
-			attachPortraits(panels, portraits, scene);
-			comic = requireComic(comicId);
-			comic.setStatus(ComicStatus.DRAWING_PANELS);
-			comic = comicRepository.save(comic);
-			var finalComic = comic;
-			var imageIds = panels.stream().map(panel -> reserveImage(panel.panel(), finalComic, null).getId()).toList();
-			CompletableFuture.allOf(imageIds.stream()
-					.map(imageId -> CompletableFuture.runAsync(() -> drawPanel(imageId), imageExecutor))
-					.toArray(CompletableFuture[]::new)).join();
-			finishComic(comicId, imageIds);
+			comic.setRoomLayout(roomLayout(script.result(), names(scene)));
+			comicRepository.save(comic);
+			drawComic(comicId, scene, panels, looks, bookLooks);
 		} catch (Exception e) {
 			log.error("Comic generation failed: comicId={}", comicId, e);
 			markComicFailed(comicId, e);
 		}
 	}
 
-	private ExtractionResponse<ComicScript> writeScript(Comic comic, ComicScene scene, String sceneText) {
+	/**
+	 * The job of a redrawn comic: draws the copied script.
+	 */
+	private void runRedraw(Long comicId) {
+		try {
+			var comic = requireComic(comicId);
+			var scene = sceneLoader.load(comic.getSceneId());
+			var panels = panelRepository.findAllByComicIdOrderByPanelIndex(comicId);
+			var figures = panelCharacterRepository.findAllByPanelIdInOrderByPanelIdAscLabelAsc(panels.stream()
+					.map(ComicPanel::getId).toList()).stream().collect(Collectors.groupingBy(
+					ComicPanelCharacter::getPanelId));
+			var saved = panels.stream()
+					.map(panel -> new SavedPanel(panel, figures.getOrDefault(panel.getId(), List.of())))
+					.toList();
+			drawComic(comicId, scene, saved, lookRepository.findAllByComicId(comicId), new HashMap<>());
+		} catch (Exception e) {
+			log.error("Comic redraw failed: comicId={}", comicId, e);
+			markComicFailed(comicId, e);
+		}
+	}
+
+	/**
+	 * Draws a scripted comic: requests the portraits, draws the background while waiting for them, then the scene
+	 * looks, then the panels, and finishes the comic. Throws on a failure before the panels.
+	 *
+	 * @param bookLooks the book's looks of characters by id, reused and filled in
+	 */
+	private void drawComic(Long comicId, ComicScene scene, List<SavedPanel> panels, List<ComicCharacterLook> looks,
+						   Map<Long, Optional<String>> bookLooks) {
+		var portraits = requestPortraits(panels, scene.startOffset());
+		var comic = requireComic(comicId);
+		comic.setStatus(ComicStatus.DRAWING_BACKGROUND);
+		var style = styleRepository.findFirstByOrderByIdAsc()
+					.orElseThrow(() -> new IllegalStateException("No image style is configured"));
+		comic.setStyleId(style.getId());
+		comic.setBackgroundStatus(ImageStatus.GENERATING);
+		var drawing = comicRepository.save(comic);
+		var background = CompletableFuture.runAsync(() -> drawBackground(drawing, scene, style), imageExecutor);
+
+		var readyPortraits = attachPortraits(panels, portraits, scene, bookLooks);
+		var lookJobs = drawLooks(drawing, looks, readyPortraits, style);
+		background.join();
+		CompletableFuture.allOf(lookJobs.toArray(CompletableFuture[]::new)).join();
+		comic = requireComic(comicId);
+		comic.setStatus(ComicStatus.DRAWING_PANELS);
+		comic = comicRepository.save(comic);
+		var finalComic = comic;
+		var imageIds = panels.stream().map(panel -> reserveImage(panel.panel(), finalComic, null).getId()).toList();
+		drawPanels(imageIds);
+		finishComic(comicId, imageIds);
+	}
+
+	/**
+	 * Draws the first panel, then the others in parallel, so they can use it as a reference for the room and the
+	 * people.
+	 */
+	private void drawPanels(List<Long> imageIds) {
+		var first = imageIds.getFirst();
+		CompletableFuture.runAsync(() -> drawPanel(first), imageExecutor).join();
+		CompletableFuture.allOf(imageIds.stream().skip(1)
+				.map(imageId -> CompletableFuture.runAsync(() -> drawPanel(imageId), imageExecutor))
+				.toArray(CompletableFuture[]::new)).join();
+	}
+
+	/**
+	 * @param bookLooks the book's looks of characters by id, filled for the cast and reused for the panels
+	 */
+	private ExtractionResponse<ComicScript> writeScript(Comic comic, ComicScene scene, String sceneText,
+														Map<Long, Optional<String>> bookLooks) {
 		var contextChars = comicProperties.contextChars();
 		var beforeStart = Math.max(0, scene.startOffset() - contextChars);
 		var before = contentRepository.findExcerpt(comic.getBookId(), beforeStart, scene.startOffset() - beforeStart);
@@ -342,7 +516,8 @@ public class ComicServiceImpl implements ComicService {
 		var input = new ComicScriptInput(nullToEmpty(before), sceneText, nullToEmpty(after), scene.location(),
 				scene.locationDescription(), scene.timeOfDay(), scene.setting(),
 				scene.cast().stream().map(member -> new CastMember(member.name(), member.aliases(), member.sex(),
-						member.speaks())).toList(),
+						member.speaks(), bookLooks.computeIfAbsent(member.characterId(),
+						characterId -> bookLooks(characterId, scene)).orElse(null))).toList(),
 				scene.characters().stream().filter(member -> !castIds.contains(member.characterId()))
 						.map(member -> new RosterEntry(member.name(), member.aliases())).toList(),
 				comic.getUserPrompt(), comic.getRequestedPanelCount());
@@ -379,6 +554,8 @@ public class ComicServiceImpl implements ComicService {
 					.sourceQuote(source.text())
 					.sourceStart(source.start())
 					.sourceEnd(source.end())
+					.cameraFacing(isBlank(scripted.cameraFacing()) ? null
+							: ComicPrompts.withoutNames(scripted.cameraFacing().strip(), names))
 					.build());
 			var figures = figures(panel, scripted.characters(), resolve, names, scriptLooks, comic.getId());
 			panelCharacterRepository.saveAll(figures);
@@ -387,6 +564,50 @@ public class ComicServiceImpl implements ComicService {
 			saved.add(new SavedPanel(panel, figures));
 		}
 		return saved;
+	}
+
+	/**
+	 * Saves the script's look of each cast member it names in this scene, once per character. A name that matches no
+	 * character is logged and dropped: such a person is drawn from the panel's looks instead.
+	 */
+	private List<ComicCharacterLook> saveLooks(Comic comic, ComicScene scene, ComicScript script) {
+		var castIndex = nameIndex(scene.cast());
+		var bookIndex = nameIndex(scene.characters());
+		var names = names(scene);
+		var looks = new LinkedHashMap<Long, ComicCharacterLook>();
+		for (var cast : Optional.ofNullable(script.cast()).orElse(List.of())) {
+			var name = nullToEmpty(cast.name());
+			var match = castIndex.find(name).or(() -> bookIndex.find(name));
+			if (match.isEmpty()) {
+				log.warn("Comic look not resolved: comicId={}, name={}", comic.getId(), name);
+				continue;
+			}
+			looks.putIfAbsent(match.get().characterId(), ComicCharacterLook.builder()
+					.comicId(comic.getId())
+					.bookId(comic.getBookId())
+					.characterId(match.get().characterId())
+					.outfit(blankToNull(ComicPrompts.withoutNames(cast.outfit(), names)))
+					.features(blankToNull(ComicPrompts.withoutNames(cast.features(), names)))
+					.props(blankToNull(ComicPrompts.withoutNames(cast.props(), names)))
+					.differsFromReference(cast.differsFromReference())
+					.bodyDiffers(cast.bodyDiffers())
+					.build());
+		}
+		var saved = lookRepository.saveAll(looks.values());
+		log.info("Comic looks saved: comicId={}, looks={}, differing={}", comic.getId(), saved.size(),
+				saved.stream().filter(ComicCharacterLook::isDiffersFromReference).count());
+		return saved;
+	}
+
+	/**
+	 * The room layout of the script as one line, e.g. "window: left wall; fireplace: right wall"; null when empty.
+	 */
+	private static String roomLayout(ComicScript script, Collection<String> names) {
+		var items = Optional.ofNullable(script.roomLayout()).orElse(List.of()).stream()
+				.filter(item -> !isBlank(item))
+				.map(item -> ComicPrompts.withoutNames(item.strip(), names))
+				.toList();
+		return items.isEmpty() ? null : String.join("; ", items);
 	}
 
 	/**
@@ -507,9 +728,13 @@ public class ComicServiceImpl implements ComicService {
 	/**
 	 * Sets the READY portraits on the panels' characters. A matched character without one gets the book's
 	 * appearance, clothing and role at the scene's start as text instead, the same for every panel.
+	 *
+	 * @param bookLooks the book's looks of characters by id, reused and filled in
+	 * @return the READY portrait id by character id
 	 */
-	private void attachPortraits(List<SavedPanel> panels, Map<Long, CompletableFuture<PortraitDto>> portraits,
-								 ComicScene scene) {
+	private Map<Long, Long> attachPortraits(List<SavedPanel> panels,
+											Map<Long, CompletableFuture<PortraitDto>> portraits, ComicScene scene,
+											Map<Long, Optional<String>> bookLooks) {
 		var ready = new HashMap<Long, Long>();
 		portraits.forEach((characterId, future) -> {
 			try {
@@ -531,16 +756,106 @@ public class ComicServiceImpl implements ComicService {
 				.flatMap(panel -> panel.figures().stream())
 				.filter(figure -> figure.getCharacterId() != null)
 				.toList();
-		var looks = new HashMap<Long, Optional<String>>();
 		for (var figure : matched) {
 			var portraitId = ready.get(figure.getCharacterId());
 			figure.setPortraitId(portraitId);
 			if (portraitId == null) {
-				figure.setDescription(looks.computeIfAbsent(figure.getCharacterId(),
+				figure.setDescription(bookLooks.computeIfAbsent(figure.getCharacterId(),
 						characterId -> bookLooks(characterId, scene)).orElse(null));
 			}
 		}
 		panelCharacterRepository.saveAll(matched);
+		return ready;
+	}
+
+	/**
+	 * Starts drawing the scene look of every character whose look differs from their READY portrait. A character
+	 * without a portrait keeps the look as text.
+	 *
+	 * @param readyPortraits READY portrait id by character id
+	 * @return the running jobs; they never complete exceptionally
+	 */
+	private List<CompletableFuture<Void>> drawLooks(Comic comic, List<ComicCharacterLook> looks,
+													Map<Long, Long> readyPortraits, ImageStyle style) {
+		var model = imageModel(comic);
+		var jobs = new ArrayList<CompletableFuture<Void>>();
+		for (var look : looks) {
+			var portraitId = readyPortraits.get(look.getCharacterId());
+			if (!look.isDiffersFromReference() || portraitId == null || sceneLook(look) == null) {
+				continue;
+			}
+			look.setSourcePortraitId(portraitId);
+			look.setStatus(ImageStatus.PENDING);
+			var lookId = lookRepository.save(look).getId();
+			jobs.add(CompletableFuture.runAsync(() -> drawLook(lookId, style, model), imageExecutor));
+		}
+		log.info("Comic looks queued: comicId={}, images={}", comic.getId(), jobs.size());
+		return jobs;
+	}
+
+	/**
+	 * Draws one scene look: an edit of the portrait into the scene's clothes and props, or, when the scene changes the
+	 * character's body, a new reference from text. A failure leaves the panels with the portrait and the look as text.
+	 */
+	private void drawLook(Long lookId, ImageStyle style, ComicProperties.ImageModel model) {
+		try {
+			var look = lookRepository.findById(lookId)
+					.orElseThrow(() -> new IllegalStateException("Comic look " + lookId + " not found"));
+			look.setStatus(ImageStatus.GENERATING);
+			look = lookRepository.save(look);
+			var text = sceneLook(look);
+			GeneratedImage image;
+			if (look.isBodyDiffers()) {
+				image = imageClient.generateWith(model.name(), ComicPrompts.lookFromText(style.getPrompt(), text));
+			} else {
+				var portrait = portraitRepository.findById(look.getSourcePortraitId())
+						.orElseThrow(() -> new IllegalStateException("Portrait of comic look " + lookId
+																	  + " not found"));
+				var source = new SourceImage(imageStorage.read(portrait.getBookId(), portrait.getFileName()),
+						portrait.getMimeType());
+				image = imageClient.editWith(model.name(), ComicPrompts.costume(style.getPrompt(), text), source);
+			}
+			var baseName = "comic_" + look.getComicId() + "_look_" + look.getCharacterId();
+			var fileName = imageStorage.store(look.getBookId(), baseName, image.bytes(), image.mimeType());
+			var cost = model.pricing().cost(image.inputTokens(), image.outputTokens());
+			look.setStatus(ImageStatus.READY);
+			look.setFileName(fileName);
+			look.setMimeType(image.mimeType());
+			look.setModel(model.name());
+			look.setInputTokens(image.inputTokens());
+			look.setOutputTokens(image.outputTokens());
+			look.setCostUsd(cost);
+			try {
+				lookRepository.save(look);
+			} catch (RuntimeException e) {
+				deleteOrphan(look.getBookId(), fileName);
+				throw e;
+			}
+			comicRepository.addUsage(look.getComicId(), 0, 0, BigDecimal.ZERO, cost);
+			bookRepository.addPortraitUsage(look.getBookId(), 0, 0, BigDecimal.ZERO, cost);
+			log.info("Comic look ready: lookId={}, comicId={}, characterId={}, from={}, file={}, costUsd={}", lookId,
+					look.getComicId(), look.getCharacterId(), look.isBodyDiffers() ? "text" : "portrait", fileName,
+					cost);
+		} catch (Exception e) {
+			log.warn("Comic look failed; its panels use the portrait and the look as text: lookId={}", lookId, e);
+			markLookFailed(lookId, e);
+		}
+	}
+
+	private void markLookFailed(Long lookId, Exception cause) {
+		try {
+			lookRepository.findById(lookId).ifPresent(look -> {
+				look.setStatus(ImageStatus.FAILED);
+				look.setErrorMessage(truncate(messageOf(cause)));
+				lookRepository.save(look);
+			});
+		} catch (RuntimeException e) {
+			log.error("Could not record comic look failure: lookId={}", lookId, e);
+		}
+	}
+
+	private static String sceneLook(ComicCharacterLook look) {
+		return ComicPrompts.sceneLook(look.getOutfit(), look.getFeatures(), look.getProps());
 	}
 
 	/**
@@ -575,9 +890,10 @@ public class ComicServiceImpl implements ComicService {
 
 	private void drawBackground(Comic comic, ComicScene scene, ImageStyle style) {
 		var prompt = ComicPrompts.background(style.getPrompt(), scene.setting(), scene.location(), scene.timeOfDay(),
-				comic.getBackgroundDescription());
-		var image = CompletableFuture.supplyAsync(() -> imageClient.generate(prompt, List.of(),
-				PanelAspect.WIDE.ratio()), imageExecutor).join();
+				comic.getBackgroundDescription(), comic.getRoomLayout());
+		var model = imageModel(comic);
+		var image = drawFullBleed(model.name(), prompt, List.of(), PanelAspect.WIDE.ratio(), "comicId=" + comic.getId()
+																							+ ", background");
 		var fileName = imageStorage.store(comic.getBookId(), "comic_" + comic.getId() + "_bg", image.bytes(),
 				image.mimeType());
 		comic.setBackgroundStatus(ImageStatus.READY);
@@ -590,7 +906,7 @@ public class ComicServiceImpl implements ComicService {
 			throw e;
 		}
 		recordUsage(comic, new TokenUsage(0, 0), BigDecimal.ZERO,
-				imageProperties.pricing().cost(image.inputTokens(), image.outputTokens()));
+				model.pricing().cost(image.inputTokens(), image.outputTokens()));
 		log.info("Comic background ready: comicId={}, file={}", comic.getId(), fileName);
 	}
 
@@ -651,25 +967,36 @@ public class ComicServiceImpl implements ComicService {
 						comic.getBackgroundMimeType()));
 				backgroundImage = references.size();
 			}
+			Integer anchorImage = null;
+			var anchor = anchor(panel);
+			if (anchor.isPresent()) {
+				references.add(new SourceImage(imageStorage.read(anchor.get().getBookId(), anchor.get().getFileName()),
+						anchor.get().getMimeType()));
+				anchorImage = references.size();
+			}
+			var looks = lookRepository.findAllByComicId(comic.getId()).stream()
+					.collect(Collectors.toMap(ComicCharacterLook::getCharacterId, Function.identity()));
 			var figures = new ArrayList<Figure>();
 			for (var character : panelCharacterRepository.findAllByPanelIdInOrderByPanelIdAscLabelAsc(
 					List.of(panel.getId()))) {
-				var portrait = Optional.ofNullable(character.getPortraitId()).flatMap(portraitRepository::findById)
-						.filter(found -> found.getStatus() == PortraitStatus.READY);
-				Integer referenceImage = null;
-				if (portrait.isPresent()) {
-					references.add(new SourceImage(imageStorage.read(portrait.get().getBookId(),
-							portrait.get().getFileName()), portrait.get().getMimeType()));
-					referenceImage = references.size();
-				}
-				figures.add(new Figure(character.getLabel(), character.getPose(), referenceImage,
-						portrait.map(CharacterPortrait::getDescription).orElse(character.getDescription())));
+				figures.add(figure(character, character.getCharacterId() == null ? null
+						: looks.get(character.getCharacterId()), references));
 			}
-			var setting = sceneSetting(comic);
-			var prompt = ComicPrompts.panel(style.getPrompt(), new PanelInput(panel.getShot(), panel.getComposition(),
-					panel.getExtras(), figures, backgroundImage, setting, image.getUserPrompt()));
-			var generated = imageClient.generate(prompt, references, panel.getAspect().ratio());
-			completeImage(image, panel, generated);
+			var input = new PanelInput(panel.getShot(), panel.getComposition(), panel.getExtras(), figures,
+					backgroundImage, anchorImage, comic.getRoomLayout(), panel.getCameraFacing(), sceneSetting(comic),
+					image.getUserPrompt());
+			var prompt = ComicPrompts.panel(style.getPrompt(), input);
+			var model = imageModel(comic);
+			var aspectRatio = panel.getAspect().ratio();
+			var target = "comicId=" + comic.getId() + ", panel=" + panel.getPanelIndex() + ", imageId=" + imageId;
+			var drawn = comicProperties.review().enabled()
+					? reviewLoop.draw(new PanelReviewLoop.Request(imageId, comic.getId(), comic.getBookId(),
+							style.getPrompt(), input, prompt, references, model, target),
+					(attemptPrompt, attemptReferences) -> drawFullBleed(model.name(), attemptPrompt,
+							attemptReferences, aspectRatio, target))
+					: new PanelReviewLoop.Drawn(drawFullBleed(model.name(), prompt, references, aspectRatio, target),
+					null, 1);
+			completeImage(image, panel, drawn, model);
 			return true;
 		} catch (Exception e) {
 			log.error("Panel image failed: imageId={}, comicId={}", imageId, image == null ? null : image.getComicId(),
@@ -679,22 +1006,119 @@ public class ComicServiceImpl implements ComicService {
 		}
 	}
 
+	/**
+	 * Draws the image and removes a frame the model drew despite the prompt. A frame too big to crop costs one more
+	 * image call; the second image is kept even when it is framed too. The returned tokens cover both calls.
+	 *
+	 * @param target identifiers of the image for the logs
+	 */
+	private GeneratedImage drawFullBleed(String model, String prompt, List<SourceImage> references,
+										 String aspectRatio, String target) {
+		var first = imageClient.generateWith(model, prompt, references, aspectRatio);
+		var check = frameDetector.inspect(first);
+		logFrameCheck(check, target);
+		if (check.outcome() != FrameDetector.Outcome.FRAMED) {
+			return check.image();
+		}
+		log.info("Framed image drawn again: {}, reason={}", target, check.reason());
+		var retry = frameDetector.inspect(imageClient.generateWith(model, prompt, references, aspectRatio));
+		logFrameCheck(retry, target);
+		if (retry.outcome() == FrameDetector.Outcome.FRAMED) {
+			log.warn("Image still framed after drawing it again; keeping it: {}, reason={}", target, retry.reason());
+		}
+		var kept = retry.image();
+		return new GeneratedImage(kept.bytes(), kept.mimeType(), first.inputTokens() + kept.inputTokens(),
+				first.outputTokens() + kept.outputTokens());
+	}
+
+	private static void logFrameCheck(FrameDetector.FrameCheck check, String target) {
+		switch (check.outcome()) {
+			case CROPPED -> log.info("Frame cropped from image: {}, reason={}", target, check.reason());
+			case UNREADABLE -> log.warn("Image could not be decoded for the frame check; kept as drawn: {}", target);
+			default -> {
+			}
+		}
+	}
+
+	/**
+	 * The figure of a panel character, adding its reference image: the READY scene look, else the READY portrait
+	 * with the look as text when it differs, else no image with the character's description and the look as text.
+	 */
+	private Figure figure(ComicPanelCharacter character, ComicCharacterLook look, List<SourceImage> references) {
+		var sceneLook = look == null || !look.isDiffersFromReference() ? null : sceneLook(look);
+		if (look != null && look.getStatus() == ImageStatus.READY) {
+			references.add(new SourceImage(imageStorage.read(look.getBookId(), look.getFileName()),
+					look.getMimeType()));
+			return new Figure(character.getLabel(), character.getPose(), references.size(), true, null, sceneLook);
+		}
+		var portrait = Optional.ofNullable(character.getPortraitId()).flatMap(portraitRepository::findById)
+				.filter(found -> found.getStatus() == PortraitStatus.READY);
+		if (portrait.isPresent()) {
+			references.add(new SourceImage(imageStorage.read(portrait.get().getBookId(), portrait.get().getFileName()),
+					portrait.get().getMimeType()));
+			return new Figure(character.getLabel(), character.getPose(), references.size(), false,
+					sceneLook == null ? portrait.get().getDescription() : null, sceneLook);
+		}
+		return new Figure(character.getLabel(), character.getPose(), null, false, character.getDescription(),
+				sceneLook);
+	}
+
+	/**
+	 * The newest READY image of the comic's first panel, as a reference for the room and people of a later panel;
+	 * empty for the first panel itself.
+	 */
+	private Optional<ComicPanelImage> anchor(ComicPanel panel) {
+		if (panel.getPanelIndex() == 0) {
+			return Optional.empty();
+		}
+		return panelRepository.findAllByComicIdOrderByPanelIndex(panel.getComicId()).stream()
+				.filter(first -> first.getPanelIndex() == 0)
+				.findFirst()
+				.flatMap(first -> panelImageRepository.findFirstByPanelIdAndStatusOrderByVersionDesc(first.getId(),
+						ImageStatus.READY));
+	}
+
+	/**
+	 * The comic's image model with its price: the one it was created with, or the configured default for a comic made
+	 * before models were recorded or whose model is no longer configured.
+	 */
+	private ComicProperties.ImageModel imageModel(Comic comic) {
+		var image = comicProperties.image();
+		if (comic.getImageModel() == null) {
+			return image.defaultModel();
+		}
+		return image.find(comic.getImageModel()).orElseGet(() -> {
+			log.warn("Comic image model no longer configured; using the default: comicId={}, imageModel={}, "
+					 + "default={}", comic.getId(), comic.getImageModel(), image.model());
+			return image.defaultModel();
+		});
+	}
+
 	private String sceneSetting(Comic comic) {
 		return settingRepository.findById(comic.getBookId()).map(BookSetting::getPromptLine).orElse(null);
 	}
 
-	private void completeImage(ComicPanelImage image, ComicPanel panel, GeneratedImage generated) {
+	private void completeImage(ComicPanelImage image, ComicPanel panel, PanelReviewLoop.Drawn drawn,
+							   ComicProperties.ImageModel model) {
+		var generated = drawn.image();
 		var fileName = imageStorage.store(image.getBookId(), "comic_" + image.getComicId() + "_p"
 															 + panel.getPanelIndex() + "_v" + image.getVersion(), generated.bytes(), generated.mimeType());
-		var cost = imageProperties.pricing().cost(generated.inputTokens(), generated.outputTokens());
+		var cost = model.pricing().cost(generated.inputTokens(), generated.outputTokens());
 		image.setStatus(ImageStatus.READY);
 		image.setFileName(fileName);
 		image.setMimeType(generated.mimeType());
-		image.setModel(imageClient.model());
+		image.setModel(model.name());
 		image.setInputTokens(generated.inputTokens());
 		image.setOutputTokens(generated.outputTokens());
 		image.setCostUsd(cost);
 		image.setErrorMessage(null);
+		image.setReviewScore(drawn.reviewScore());
+		image.setAttempts(drawn.attempts());
+		var bubble = quietRegionFinder.find(generated.bytes());
+		image.setBubbleX(bubble.map(QuietRegionFinder.Region::x).orElse(null));
+		image.setBubbleY(bubble.map(QuietRegionFinder.Region::y).orElse(null));
+		image.setBubbleWidth(bubble.map(QuietRegionFinder.Region::width).orElse(null));
+		image.setBubbleHeight(bubble.map(QuietRegionFinder.Region::height).orElse(null));
 		try {
 			panelImageRepository.save(image);
 		} catch (RuntimeException e) {
@@ -703,8 +1127,9 @@ public class ComicServiceImpl implements ComicService {
 		}
 		comicRepository.addUsage(image.getComicId(), 0, 0, BigDecimal.ZERO, cost);
 		bookRepository.addPortraitUsage(image.getBookId(), 0, 0, BigDecimal.ZERO, cost);
-		log.info("Panel image ready: imageId={}, comicId={}, panel={}, version={}, file={}, costUsd={}",
-				image.getId(), image.getComicId(), panel.getPanelIndex(), image.getVersion(), fileName, cost);
+		log.info("Panel image ready: imageId={}, comicId={}, panel={}, version={}, file={}, costUsd={}, "
+				 + "reviewScore={}, attempts={}", image.getId(), image.getComicId(), panel.getPanelIndex(),
+				image.getVersion(), fileName, cost, drawn.reviewScore(), drawn.attempts());
 	}
 
 	private void finishComic(Long comicId, List<Long> imageIds) {
@@ -795,6 +1220,7 @@ public class ComicServiceImpl implements ComicService {
 						.shot(panel.getShot())
 						.aspect(panel.getAspect())
 						.composition(panel.getComposition())
+						.cameraFacing(panel.getCameraFacing())
 						.extras(panel.getExtras())
 						.sourceQuote(panel.getSourceQuote())
 						.sourceStart(panel.getSourceStart())
@@ -839,6 +1265,10 @@ public class ComicServiceImpl implements ComicService {
 		return value == null || value.isBlank();
 	}
 
+	private static String blankToNull(String value) {
+		return isBlank(value) ? null : value.strip();
+	}
+
 	private static ComicDto toDto(Comic comic, List<ComicPanelDto> panels) {
 		return ComicDto.builder()
 				.id(comic.getId())
@@ -849,7 +1279,10 @@ public class ComicServiceImpl implements ComicService {
 				.selectionReason(comic.getSelectionReason())
 				.status(comic.getStatus())
 				.scriptModel(comic.getScriptModel())
+				.imageModel(comic.getImageModel())
+				.sourceComicId(comic.getSourceComicId())
 				.backgroundDescription(comic.getBackgroundDescription())
+				.roomLayout(comic.getRoomLayout())
 				.backgroundStatus(comic.getBackgroundStatus())
 				.backgroundUrl(comic.getBackgroundStatus() == ImageStatus.READY
 						? "/api/comics/" + comic.getId() + "/background" : null)
@@ -895,7 +1328,13 @@ public class ComicServiceImpl implements ComicService {
 				.model(image.getModel())
 				.costUsd(image.getCostUsd())
 				.errorMessage(image.getErrorMessage())
+				.reviewScore(image.getReviewScore())
+				.attempts(image.getAttempts())
 				.imageUrl(image.getStatus() == ImageStatus.READY ? "/api/panel-images/" + image.getId() : null)
+				.bubbleArea(image.getStatus() == ImageStatus.READY && image.getBubbleX() != null
+						? BubbleAreaDto.builder().x(image.getBubbleX()).y(image.getBubbleY())
+						.width(image.getBubbleWidth()).height(image.getBubbleHeight()).build()
+						: null)
 				.createdAt(image.getCreatedAt())
 				.updatedAt(image.getUpdatedAt())
 				.build();

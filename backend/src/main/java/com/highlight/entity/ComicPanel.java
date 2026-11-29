@@ -54,4 +54,9 @@ public class ComicPanel {
 	private Integer sourceStart;
 
 	private Integer sourceEnd;
+
+	/**
+	 * Which wall or side of the location the camera looks at, as the comic's room layout names it; null when unknown.
+	 */
+	private String cameraFacing;
 }

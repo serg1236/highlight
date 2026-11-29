@@ -57,7 +57,7 @@ class FileSystemImageStorageTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"comic_5_bg", "comic_5_p0_v1", "comic_5_p9_v12", "char_7_2_0"})
+	@ValueSource(strings = {"comic_5_bg", "comic_5_p0_v1", "comic_5_p9_v12", "comic_5_look_311", "char_7_2_0"})
 	void store_baseName_writesFileWithExtension(String baseName) {
 		// when
 		var fileName = storage.store(3L, baseName, IMAGE, "image/png");
@@ -68,7 +68,7 @@ class FileSystemImageStorageTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"comic_5", "../comic_5_bg", "comic_x_bg", "panel_1"})
+	@ValueSource(strings = {"comic_5", "../comic_5_bg", "comic_x_bg", "panel_1", "comic_5_look_x", "comic_5_look_"})
 	void store_invalidBaseName_shouldThrowException(String baseName) {
 		assertThrows(IllegalArgumentException.class, () -> storage.store(3L, baseName, IMAGE, "image/png"));
 	}
@@ -78,6 +78,7 @@ class FileSystemImageStorageTest {
 		// given
 		var background = storage.store(3L, "comic_5_bg", IMAGE, "image/png");
 		var panel = storage.store(3L, "comic_5_p0_v1", IMAGE, "image/png");
+		var look = storage.store(3L, "comic_5_look_311", IMAGE, "image/png");
 		var otherComic = storage.store(3L, "comic_51_p0_v1", IMAGE, "image/png");
 		var portrait = storage.store(3L, 7L, 1, 0, IMAGE, "image/png");
 
@@ -88,6 +89,7 @@ class FileSystemImageStorageTest {
 		var bookFolder = root.resolve("images/book3");
 		assertFalse(Files.exists(bookFolder.resolve(background)));
 		assertFalse(Files.exists(bookFolder.resolve(panel)));
+		assertFalse(Files.exists(bookFolder.resolve(look)));
 		assertTrue(Files.exists(bookFolder.resolve(otherComic)));
 		assertTrue(Files.exists(bookFolder.resolve(portrait)));
 	}

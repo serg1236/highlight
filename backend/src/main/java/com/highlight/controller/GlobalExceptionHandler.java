@@ -3,6 +3,7 @@ package com.highlight.controller;
 import com.highlight.ai.ExtractionException;
 import com.highlight.exception.BookParseException;
 import com.highlight.exception.ConflictException;
+import com.highlight.exception.InvalidRequestException;
 import com.highlight.exception.NoMatchingSceneException;
 import com.highlight.exception.ResourceNotFoundException;
 import com.highlight.exception.UnsupportedBookFormatException;
@@ -26,6 +27,12 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(ResourceNotFoundException.class)
 	public ProblemDetail handleNotFound(ResourceNotFoundException e) {
 		return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+	}
+
+	@ExceptionHandler(InvalidRequestException.class)
+	public ProblemDetail handleInvalidRequest(InvalidRequestException e) {
+		log.warn("Rejected request: {}", e.getMessage());
+		return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
 	}
 
 	@ExceptionHandler(ConflictException.class)

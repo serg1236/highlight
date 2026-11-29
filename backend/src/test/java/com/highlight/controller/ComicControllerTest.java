@@ -5,6 +5,7 @@ import com.highlight.dto.*;
 import com.highlight.entity.ComicStatus;
 import com.highlight.entity.ImageStatus;
 import com.highlight.exception.ConflictException;
+import com.highlight.exception.InvalidRequestException;
 import com.highlight.exception.NoMatchingSceneException;
 import com.highlight.exception.ResourceNotFoundException;
 import com.highlight.service.ComicService;
@@ -141,6 +142,56 @@ class ComicControllerTest {
 		mockMvc.perform(delete("/api/comics/100")).andExpect(status().isNoContent());
 
 		verify(comicService).delete(100L);
+	}
+
+	@Test
+	void redraw_withAndWithoutModel_accepted() throws Exception {
+		// given
+		var redrawn = ComicDto.builder().id(101L).bookId(1L).sceneId(10L).status(ComicStatus.PENDING)
+				.imageModel("gemini-3-pro-image").sourceComicId(100L).backgroundStatus(ImageStatus.PENDING)
+				.costUsd(BigDecimal.ZERO).imageCostUsd(BigDecimal.ZERO).build();
+		when(comicService.redraw(100L, "gemini-3-pro-image")).thenReturn(redrawn);
+		when(comicService.redraw(100L, null)).thenReturn(redrawn);
+
+		// when / then
+		mockMvc.perform(post("/api/comics/100/redraw").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"imageModel\":\"gemini-3-pro-image\"}"))
+				.andExpect(status().isAccepted())
+				.andExpect(content().json(JSON.writeValueAsString(redrawn), JsonCompareMode.STRICT));
+		mockMvc.perform(post("/api/comics/100/redraw")).andExpect(status().isAccepted());
+	}
+
+	@Test
+	void redraw_unknownModel_badRequest() throws Exception {
+		// given
+		when(comicService.redraw(100L, "dall-e")).thenThrow(new InvalidRequestException("Image model dall-e is not "
+																						 + "configured"));
+
+		// when / then
+		mockMvc.perform(post("/api/comics/100/redraw").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"imageModel\":\"dall-e\"}"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value("Image model dall-e is not configured"));
+	}
+
+	@Test
+	void redraw_modelTooLong_badRequest() throws Exception {
+		mockMvc.perform(post("/api/comics/100/redraw").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"imageModel\":\"" + "x".repeat(101) + "\"}"))
+				.andExpect(status().isBadRequest());
+
+		verify(comicService, never()).redraw(anyLong(), any());
+	}
+
+	@Test
+	void redraw_unfinishedOrUnknownComic_conflictOrNotFound() throws Exception {
+		// given
+		when(comicService.redraw(100L, null)).thenThrow(new ConflictException("Comic 100 is DRAWING_PANELS"));
+		when(comicService.redraw(9L, null)).thenThrow(new ResourceNotFoundException("Comic 9 not found"));
+
+		// when / then
+		mockMvc.perform(post("/api/comics/100/redraw")).andExpect(status().isConflict());
+		mockMvc.perform(post("/api/comics/9/redraw")).andExpect(status().isNotFound());
 	}
 
 	@Test

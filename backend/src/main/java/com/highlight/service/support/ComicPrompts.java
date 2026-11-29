@@ -3,29 +3,51 @@ package com.highlight.service.support;
 import com.highlight.entity.PanelShot;
 import com.highlight.entity.TimeOfDay;
 
+import com.highlight.ai.PanelReviewInput.ChecklistItem;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
- * Image prompts for comics. Both frame the image as one panel, overriding layout words in the style text (such as
- * "comic page"), and forbid any text, because speech bubbles are drawn later in code. Prompts never contain names
- * or book text: characters are "person A", "person B" and so on, tied to their reference images by number.
+ * Image prompts for comics. Both ask for one full-bleed illustration, at the start and again at the end, and strip
+ * page layout words from the style text (such as "comic page"), because image models draw borders and margins for
+ * them; both forbid any text, because speech bubbles are drawn later in code. Prompts never contain names or book
+ * text: characters are "person A", "person B" and so on, tied to their reference images by number.
  */
 public final class ComicPrompts {
 
-	static final String NO_TEXT = "No text, letters, speech bubbles, captions, sound effects, signatures, panel "
-								  + "borders or frames.";
+	static final String FULL_BLEED = "One full-bleed illustration: the artwork runs to all four edges of the image, "
+									 + "with no border, margin, frame line or band.";
 
-	static final String HEADROOM = "Leave the top fifth of the image free of faces and important detail (plain wall, "
-								   + "sky or shadow), so speech bubbles can be added later.";
+	static final String NO_TEXT = "No text, letters, speech bubbles, captions, sound effects or signatures.";
 
 	static final String SOMEONE = "someone";
 
+	/**
+	 * Framing of a scene look: a character reference that may hold props, unlike a portrait.
+	 */
+	static final String LOOK_FRAMING = "A single character reference image, not a comic page: exactly one person, "
+									   + "full body from head to feet, front three-quarter view, neutral standing pose, "
+									   + "holding the props named below, plain off-white background. No scenery, no other "
+									   + "people, no text.";
+
 	private static final Pattern LABEL = Pattern.compile("\\[([A-Z])]");
+
+	/**
+	 * Page formats in a style text, such as "comic page" or "manga strip"; they become "comic illustration".
+	 */
+	private static final Pattern PAGE_WORDS = Pattern.compile(
+			"\\b(comic|graphic novel|manga|webtoon)\\s+(?:page|strip|spread)s?\\b", Pattern.CASE_INSENSITIVE);
+
+	private static final Pattern LAYOUT_WORDS = Pattern.compile("\\b(?:page|panel)\\s+layouts?\\b",
+			Pattern.CASE_INSENSITIVE);
 
 	private ComicPrompts() {
 	}
@@ -34,42 +56,100 @@ public final class ComicPrompts {
 	 * A visible character of a panel.
 	 *
 	 * @param referenceImage number of the character's reference image (1-based); null when it has none
-	 * @param description    English looks of the character; null when unknown
+	 * @param sceneReference whether the reference image already shows the character's look in this scene, rather
+	 *                       than their portrait
+	 * @param description    English looks of the character; null when unknown. Left out when a scene look replaces
+	 *                       the reference's clothing, because it describes that clothing
+	 * @param sceneLook      outfit, features and props in this scene ({@link #sceneLook}); null when the reference
+	 *                       already matches the scene
 	 */
-	public record Figure(String label, String pose, Integer referenceImage, String description) {
+	public record Figure(String label, String pose, Integer referenceImage, boolean sceneReference,
+						 String description, String sceneLook) {
 	}
 
 	/**
 	 * @param backgroundImage number of the background reference image; null when there is none
+	 * @param anchorImage     number of an earlier panel of the scene used as a reference; null when there is none
+	 * @param roomLayout      where the fixed objects of the location are; null when unknown
+	 * @param cameraFacing    which wall or side the camera looks at; null when unknown
 	 * @param userChange      extra instruction from a regeneration request; null when none
 	 */
 	public record PanelInput(PanelShot shot, String composition, String extras, List<Figure> figures,
-							 Integer backgroundImage, String setting, String userChange) {
+							 Integer backgroundImage, Integer anchorImage, String roomLayout, String cameraFacing,
+							 String setting, String userChange) {
+	}
+
+	/**
+	 * A character's look in one scene, e.g. "Outfit: a white nightgown. Features: bare feet. Carries: a candle.";
+	 * null when every part is blank.
+	 */
+	public static String sceneLook(String outfit, String features, String props) {
+		var parts = new ArrayList<String>();
+		addPart(parts, "Outfit", outfit);
+		addPart(parts, "Features", features);
+		addPart(parts, "Carries", props);
+		return parts.isEmpty() ? null : String.join(" ", parts);
+	}
+
+	/**
+	 * Edits a portrait into the character's look in one scene: same person, other clothes, features and props.
+	 */
+	public static String costume(String style, String sceneLook) {
+		return "Edit this character reference image to show the same person as they look in one scene of the story. "
+			   + "Keep the face, hair, body proportions and art style; change the clothing and add the features and "
+			   + "props to match the description.\n\n" + LOOK_FRAMING + "\n\nArt style: " + cleanStyle(style)
+			   + "\n\nIn this scene: " + sceneLook;
+	}
+
+	/**
+	 * Draws the character's look in one scene from text, when the scene changes their body and an edit of the
+	 * portrait would keep the wrong one.
+	 */
+	public static String lookFromText(String style, String sceneLook) {
+		return LOOK_FRAMING + "\n\nArt style: " + cleanStyle(style) + "\n\nCharacter: " + sceneLook;
 	}
 
 	public static String background(String style, String setting, String location, TimeOfDay timeOfDay,
-									String description) {
-		var prompt = new StringBuilder("Draw the empty location of a comic scene: a background plate with no "
-									   + "people, animals or figures in it, wide view at eye level, filling the whole "
-									   + "image. ").append(NO_TEXT);
+									String description, String roomLayout) {
+		var prompt = new StringBuilder(FULL_BLEED).append("\nDraw the empty location of a comic scene: a background "
+														  + "plate with no people, animals or figures in it, wide view "
+														  + "at eye level. ").append(NO_TEXT);
 		prompt.append("\n\nLocation: ").append(description);
 		if (location != null && !location.isBlank()) {
 			prompt.append("\nAlso described as: ").append(location);
+		}
+		if (roomLayout != null && !roomLayout.isBlank()) {
+			prompt.append("\nRoom layout: ").append(roomLayout).append(". The view faces the back wall and shows as "
+																	  + "many of these as it can, each on its wall.");
 		}
 		if (timeOfDay != null && timeOfDay != TimeOfDay.UNKNOWN) {
 			prompt.append("\nTime of day: ").append(timeOfDay.name().toLowerCase(Locale.ROOT));
 		}
 		appendSetting(prompt, setting);
-		return prompt.append("\nArt style: ").append(style).toString();
+		return appendStyle(prompt, style);
 	}
 
 	public static String panel(String style, PanelInput input) {
-		var prompt = new StringBuilder("Draw a single comic panel, not a page: one frame of a scene, filling the whole "
-									   + "image. ").append(NO_TEXT).append("\n").append(HEADROOM).append("\n");
+		var prompt = new StringBuilder(FULL_BLEED).append("\nDraw one frame of a comic scene, not a page or a strip. ")
+				.append(NO_TEXT).append("\n");
 		if (input.backgroundImage() != null) {
-			prompt.append("\nImage ").append(input.backgroundImage()).append(" shows the location of the scene, empty: "
-																			+ "keep its architecture, furniture, light and colour palette. The camera may look "
-																			+ "from another angle or come closer.");
+			prompt.append("\nImage ").append(input.backgroundImage())
+					.append(" shows the location of the scene, empty, facing its back wall: keep its architecture, "
+							+ "furniture, light and colour palette.");
+		}
+		if (input.anchorImage() != null) {
+			prompt.append("\nImage ").append(input.anchorImage()).append(" is an earlier panel of this scene: keep the "
+																		+ "same room, light and looks of the people.");
+		}
+		if (!isBlank(input.roomLayout())) {
+			prompt.append("\nRoom layout: ").append(input.roomLayout()).append(".");
+		}
+		if (!isBlank(input.cameraFacing())) {
+			prompt.append("\nCamera faces: ").append(input.cameraFacing()).append(". Keep every object where the room "
+																		   + "layout puts it; draw only what this view "
+																		   + "shows.");
+		} else if (input.backgroundImage() != null) {
+			prompt.append("\nThe camera may come closer or turn, but every object stays where it is in the room.");
 		}
 		for (var figure : input.figures()) {
 			prompt.append("\n").append(figureLine(figure));
@@ -90,7 +170,104 @@ public final class ComicPrompts {
 			prompt.append("\nChange requested: ").append(input.userChange());
 		}
 		appendSetting(prompt, input.setting());
-		return prompt.append("\nArt style: ").append(style).toString();
+		return appendStyle(prompt, style);
+	}
+
+	/**
+	 * Edits a drawn panel to fix one fault found by its review. The panel is image 1; the references it was drawn
+	 * from follow it.
+	 */
+	public static String repair(String style, String fix) {
+		var prompt = new StringBuilder(FULL_BLEED).append("\nEdit image 1, a comic panel. Change only this: ")
+				.append(fix.strip()).append("\nKeep everything else as it is: the people, their poses, the room, the "
+											+ "framing, the light and the art style. The other images are the "
+											+ "references the panel was drawn from: the empty location and the "
+											+ "people's looks. ").append(NO_TEXT).append("\n");
+		return appendStyle(prompt, style);
+	}
+
+	/**
+	 * The panel prompt with the faults of an earlier drawing, to draw the panel again.
+	 */
+	public static String withFixes(String panelPrompt, List<String> faults) {
+		return panelPrompt + "\nAn earlier drawing of this panel had these faults; avoid them: "
+			   + String.join("; ", faults) + ".";
+	}
+
+	/**
+	 * What a review checks in a panel drawn from {@code input}: the people in it and how each looks, the action, the
+	 * room, and no text, frame or malformed bodies. Image numbers are those of the review, where the panel is image 1
+	 * and the references follow it.
+	 */
+	public static List<ChecklistItem> checklist(PanelInput input) {
+		var items = new ArrayList<ChecklistItem>();
+		var people = input.figures().stream().map(figure -> "person " + figure.label()).toList();
+		var extras = isBlank(input.extras()) ? "" : "; besides them only anonymous extras: " + input.extras();
+		items.add(new ChecklistItem("people", people.isEmpty()
+				? (extras.isEmpty() ? "No people at all." : "Only anonymous extras: " + input.extras() + ".")
+				: "Exactly these people, each once: " + String.join(", ", people) + extras + "."));
+		for (var figure : input.figures()) {
+			lookItem(figure).ifPresent(text -> items.add(new ChecklistItem("person-" + figure.label(), text)));
+		}
+		var action = new StringBuilder("The panel shows: ").append(withLabels(input.composition()));
+		input.figures().forEach(figure -> action.append(" Person ").append(figure.label()).append(": ")
+				.append(withLabels(figure.pose())).append("."));
+		items.add(new ChecklistItem("action", action.toString()));
+		if (!isBlank(input.cameraFacing())) {
+			items.add(new ChecklistItem("room", "The camera faces " + input.cameraFacing() + "; every fixed object "
+												+ "is where the room layout puts it" + (isBlank(input.roomLayout())
+					? "." : ": " + input.roomLayout() + ".")));
+		} else if (input.backgroundImage() != null) {
+			items.add(new ChecklistItem("room", "The same room as image " + (input.backgroundImage() + 1) + "."));
+		}
+		items.add(new ChecklistItem("text", NO_TEXT));
+		items.add(new ChecklistItem("frame", "No border, frame line, margin or plain band: the artwork reaches all "
+											 + "four edges."));
+		items.add(new ChecklistItem("anatomy", "No malformed faces, hands or bodies, and no person drawn twice."));
+		return items;
+	}
+
+	/**
+	 * Captions of the review's reference images, in the order of the drawing's references (the drawing's image n is
+	 * the review's image n + 1, after the panel).
+	 */
+	public static List<String> referenceCaptions(PanelInput input) {
+		var captions = new TreeMap<Integer, String>();
+		if (input.backgroundImage() != null) {
+			captions.put(input.backgroundImage(), "the empty location of the scene, facing its back wall");
+		}
+		if (input.anchorImage() != null) {
+			captions.put(input.anchorImage(), "an earlier panel of this scene");
+		}
+		for (var figure : input.figures()) {
+			if (figure.referenceImage() != null) {
+				captions.put(figure.referenceImage(), figure.sceneReference()
+						? "person " + figure.label() + " as they look in this scene"
+						: "the reference portrait of person " + figure.label());
+			}
+		}
+		return captions.entrySet().stream()
+				.map(entry -> "Image " + (entry.getKey() + 1) + ": " + entry.getValue() + ".")
+				.toList();
+	}
+
+	private static Optional<String> lookItem(Figure figure) {
+		var label = figure.label();
+		var sceneLook = isBlank(figure.sceneLook()) ? null : figure.sceneLook().strip();
+		if (figure.referenceImage() != null) {
+			var image = figure.referenceImage() + 1;
+			if (figure.sceneReference()) {
+				return Optional.of("Person " + label + " looks like image " + image + ": the same face, hair, build, "
+								   + "clothing and props" + (sceneLook == null ? "." : ". " + sceneLook));
+			}
+			return Optional.of(sceneLook == null
+					? "Person " + label + " looks like image " + image + ": the same face, hair, build and clothing."
+					: "Person " + label + " has the face, hair and build of image " + image + ". " + sceneLook);
+		}
+		var looks = Stream.of(figure.description(), sceneLook).filter(text -> !isBlank(text)).map(String::strip)
+				.toList();
+		return looks.isEmpty() ? Optional.empty()
+				: Optional.of("Person " + label + ": " + String.join(" ", looks));
 	}
 
 	/**
@@ -113,22 +290,65 @@ public final class ComicPrompts {
 	}
 
 	private static String figureLine(Figure figure) {
+		var label = figure.label();
 		var line = new StringBuilder();
-		if (figure.referenceImage() != null) {
-			line.append("Image ").append(figure.referenceImage()).append(" is the reference of person ")
-					.append(figure.label()).append(": draw exactly this person, with the same face, hair, build and "
-														+ "clothing, but in the pose below, not the reference pose.");
+		var sceneLook = isBlank(figure.sceneLook()) ? null : figure.sceneLook();
+		if (figure.referenceImage() != null && figure.sceneReference()) {
+			line.append("Image ").append(figure.referenceImage()).append(" shows person ").append(label)
+					.append(" as they look in this scene: draw exactly this person, with the same face, hair, build, "
+							+ "clothing and props, in the pose below, not the reference pose.");
+			appendLooks(line, label, sceneLook);
+		} else if (figure.referenceImage() != null && sceneLook != null) {
+			line.append("Image ").append(figure.referenceImage()).append(" is the reference of person ").append(label)
+					.append(": draw exactly this person, with the same face, hair and build, in the pose below, not "
+							+ "the reference pose. In this scene person ").append(label)
+					.append(" looks like this instead of the reference's clothing: ").append(sceneLook);
+		} else if (figure.referenceImage() != null) {
+			line.append("Image ").append(figure.referenceImage()).append(" is the reference of person ").append(label)
+					.append(": draw exactly this person, with the same face, hair, build and clothing, in the pose "
+							+ "below, not the reference pose.");
+			appendLooks(line, label, figure.description());
 		} else {
-			line.append("Person ").append(figure.label()).append(" has no reference image.");
-		}
-		if (figure.description() != null && !figure.description().isBlank()) {
-			line.append(" Person ").append(figure.label()).append(": ").append(figure.description());
+			line.append("Person ").append(label).append(" has no reference image.");
+			appendLooks(line, label, figure.description());
+			if (sceneLook != null) {
+				line.append(" In this scene: ").append(sceneLook);
+			}
 		}
 		return line.toString();
 	}
 
+	private static void appendLooks(StringBuilder line, String label, String looks) {
+		if (!isBlank(looks)) {
+			line.append(" Person ").append(label).append(": ").append(looks);
+		}
+	}
+
+	private static void addPart(List<String> parts, String name, String value) {
+		if (!isBlank(value)) {
+			var text = value.strip();
+			parts.add(name + ": " + text + (text.endsWith(".") ? "" : "."));
+		}
+	}
+
+	private static boolean isBlank(String value) {
+		return value == null || value.isBlank();
+	}
+
 	private static String withLabels(String text) {
 		return text == null ? "" : LABEL.matcher(text).replaceAll("person $1");
+	}
+
+	/**
+	 * The art style without page layout words, then the full-bleed rule again, so it is the last thing the model reads.
+	 */
+	private static String appendStyle(StringBuilder prompt, String style) {
+		return prompt.append("\nArt style: ").append(cleanStyle(style)).append("\n").append(FULL_BLEED).toString();
+	}
+
+	private static String cleanStyle(String style) {
+		var cleaned = PAGE_WORDS.matcher(style).replaceAll("$1 illustration");
+		return LAYOUT_WORDS.matcher(cleaned).replaceAll("composition");
 	}
 
 	private static void appendSetting(StringBuilder prompt, String setting) {

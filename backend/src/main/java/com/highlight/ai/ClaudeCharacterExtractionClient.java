@@ -37,8 +37,24 @@ public class ClaudeCharacterExtractionClient implements CharacterExtractionClien
 			illustrations show. Read the whole excerpt for them and report every one the text states, including \
 			brief mentions in passing. Report each garment, piece of footwear, headwear and accessory as its own \
 			observation: "a dark suit, a white shirt with cufflinks and a silver tie" is an OUTFIT, a TOP and an \
-			ACCESSORY. ROLE is secondary.
-			
+			ACCESSORY. A category may have several observations from one passage: a belt and a branch carried in \
+			the hand are two ACCESSORY observations. Never stop at the first trait of a category. ROLE is \
+			secondary.
+
+			Clothing changes: report every garment put on and every garment taken off, each as its own \
+			observation with explicitChange true, even in a list such as "took off his cravat; put on his \
+			dressing-gown and slippers, and his nightcap" (four observations). Give a garment put on the \
+			category of what it replaces, so it supersedes the old one: a dressing-gown or robe is OUTERWEAR, \
+			slippers are FOOTWEAR. For a garment taken off and not replaced, describe the bare state in its \
+			category, e.g. "no cravat" (ACCESSORY), "bare-headed, hat taken off" (HEADWEAR).
+
+			Unusual beings: for a ghost, spirit, creature or any being that is not an ordinary human, report \
+			every distinctive feature the text states, not only the first: size and proportions (BUILD, HEIGHT), \
+			an apparent age even when it contradicts the face (AGE), light or glow it gives off, translucency, \
+			extra, missing or shifting limbs (OTHER), bare body parts (e.g. "bare feet" as FOOTWEAR, "bare legs" \
+			as BOTTOM) and every object it wears, holds or carries (ACCESSORY). These are what make it \
+			recognisable.
+
 			Observation rules:
 			- APPEARANCE and CLOTHING: record only what the text states. Never infer from personality, era, \
 			genre or other characters, and never fill gaps. The one exception is AGE, which may be inferred \
@@ -49,8 +65,9 @@ public class ClaudeCharacterExtractionClient implements CharacterExtractionClien
 			SOCIAL_CLASS per person per excerpt, using the clearest quote. Report a second one only when the role \
 			changes within the excerpt.
 			- APPEARANCE categories: HAIR, EYES, FACE, SKIN, BUILD, HEIGHT, AGE, MARKS (scars, injuries, \
-			tattoos, glasses), OTHER.
-			- CLOTHING categories: OUTFIT (whole outfit), TOP, BOTTOM, OUTERWEAR, FOOTWEAR, HEADWEAR, ACCESSORY.
+			tattoos, glasses), OTHER (e.g. light or glow, translucency, wings, horns, unusual limbs).
+			- CLOTHING categories: OUTFIT (whole outfit), TOP, BOTTOM, OUTERWEAR, FOOTWEAR, HEADWEAR, ACCESSORY \
+			(belts, jewellery, and objects held or carried).
 			- ROLE categories: OCCUPATION, SOCIAL_CLASS.
 			- description: a short phrase usable in an image prompt, e.g. "long auburn hair". Always write \
 			it in English, even when the book and the quote are in another language: translate the meaning \
@@ -68,7 +85,7 @@ public class ClaudeCharacterExtractionClient implements CharacterExtractionClien
 			summarizes the evidence.
 			- chapter: the number from the nearest [[CHAPTER n: ...]] marker before the quote.
 			- explicitChange: true only when the text says the appearance, clothing or role changed, e.g. "she \
-			had cut her hair short" or "he changed into a black coat".
+			had cut her hair short", "he changed into a black coat" or "he took off his hat".
 			- inferred: false when the quote states the fact; true when the quote only implies it (allowed \
 			only for AGE and ROLE).
 			- temporary: true for a passing state that will not last beyond the scene: an injury, bruise, \

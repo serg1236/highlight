@@ -20,8 +20,8 @@ class CharacterStatesTest {
 	private static final CharacterObservation COAT = observation(2L, ObservationKind.CLOTHING,
 			ObservationCategory.OUTERWEAR, 30);
 
-	private static final CharacterObservation SHORT_HAIR = observation(3L, ObservationKind.APPEARANCE,
-			ObservationCategory.HAIR, 50);
+	private static final CharacterObservation SHORT_HAIR = explicitChange(observation(3L, ObservationKind.APPEARANCE,
+			ObservationCategory.HAIR, 50));
 
 	private static final CharacterObservation GOVERNESS = observation(4L, ObservationKind.ROLE,
 			ObservationCategory.OCCUPATION, 70);
@@ -97,9 +97,121 @@ class CharacterStatesTest {
 	@Test
 	void changePoint_temporaryReplacedBeforeExpiry_expiryIsNoChange() {
 		var wetHair = temporary(observation(10L, ObservationKind.APPEARANCE, ObservationCategory.HAIR, 45));
-		var curls = observation(11L, ObservationKind.APPEARANCE, ObservationCategory.HAIR, 60);
+		var curls = explicitChange(observation(11L, ObservationKind.APPEARANCE, ObservationCategory.HAIR, 60));
 
 		assertEquals(60, CharacterStates.changePoint(List.of(LONG_HAIR, wetHair, curls), SCENES, 100));
+	}
+
+	@Test
+	void changePoint_temporaryInPassageOfLaterObservation_expiryIsChangePoint() {
+		// given
+		var tornSleeve = temporary(observation(12L, ObservationKind.CLOTHING, ObservationCategory.TOP, 30));
+		var shirt = observation(13L, ObservationKind.CLOTHING, ObservationCategory.TOP, 35);
+
+		// when
+		var actual = CharacterStates.changePoint(List.of(tornSleeve, shirt), SCENES, 40);
+
+		// then
+		assertEquals(40, actual);
+	}
+
+	@Test
+	void stateAt_sameCategoryInOnePassage_keepsAll() {
+		// given
+		var belt = observation(20L, ObservationKind.CLOTHING, ObservationCategory.ACCESSORY, 100);
+		var holly = observation(21L, ObservationKind.CLOTHING, ObservationCategory.ACCESSORY,
+				100 + CharacterStates.PASSAGE_LENGTH);
+
+		// when
+		var actual = CharacterStates.stateAt(List.of(holly, LONG_HAIR, belt), SceneBoundaries.NONE, 5000);
+
+		// then
+		assertEquals(List.of(LONG_HAIR, belt, holly), actual);
+	}
+
+	@Test
+	void stateAt_sameCategoryInLaterPassage_replacesEarlier() {
+		// given
+		var greatCoat = observation(22L, ObservationKind.CLOTHING, ObservationCategory.OUTERWEAR, 100);
+		var dressingGown = observation(23L, ObservationKind.CLOTHING, ObservationCategory.OUTERWEAR,
+				101 + CharacterStates.PASSAGE_LENGTH);
+
+		// when
+		var actual = CharacterStates.stateAt(List.of(greatCoat, dressingGown), SceneBoundaries.NONE, 5000);
+
+		// then
+		assertEquals(List.of(dressingGown), actual);
+	}
+
+	@Test
+	void stateAt_garmentPutOnInSamePassage_replacesEarlier() {
+		// given
+		var greatCoat = observation(24L, ObservationKind.CLOTHING, ObservationCategory.OUTERWEAR, 100);
+		var dressingGown = explicitChange(observation(25L, ObservationKind.CLOTHING, ObservationCategory.OUTERWEAR,
+				200));
+
+		// when
+		var actual = CharacterStates.stateAt(List.of(greatCoat, dressingGown), SceneBoundaries.NONE, 300);
+
+		// then
+		assertEquals(List.of(dressingGown), actual);
+	}
+
+	@Test
+	void stateAt_garmentTakenOff_bareStateReplacesGarment() {
+		// given
+		var hat = observation(26L, ObservationKind.CLOTHING, ObservationCategory.HEADWEAR, 100);
+		var bareHeaded = explicitChange(observation(27L, ObservationKind.CLOTHING, ObservationCategory.HEADWEAR,
+				150));
+		var cap = observation(28L, ObservationKind.CLOTHING, ObservationCategory.HEADWEAR, 3000);
+
+		// when
+		var actual = CharacterStates.stateAt(List.of(hat, bareHeaded, cap), SceneBoundaries.NONE, 200);
+
+		// then
+		assertEquals(List.of(bareHeaded), actual);
+	}
+
+	@Test
+	void stateAt_beforeAnyObservation_borrowsWholeEarliestPassage() {
+		// given
+		var belt = observation(29L, ObservationKind.CLOTHING, ObservationCategory.ACCESSORY, 100);
+		var holly = observation(30L, ObservationKind.CLOTHING, ObservationCategory.ACCESSORY, 300);
+		var bloodyBandage = temporary(observation(31L, ObservationKind.CLOTHING, ObservationCategory.ACCESSORY,
+				400));
+		var sword = observation(32L, ObservationKind.CLOTHING, ObservationCategory.ACCESSORY, 5000);
+
+		// when
+		var actual = CharacterStates.stateAt(List.of(sword, bloodyBandage, holly, belt), SceneBoundaries.NONE, 0);
+
+		// then
+		assertEquals(List.of(belt, holly), actual);
+	}
+
+	@Test
+	void stateAt_activeTemporaryInPassage_isShownWithLaterObservation() {
+		// given
+		var tornSleeve = temporary(observation(33L, ObservationKind.CLOTHING, ObservationCategory.TOP, 30));
+		var shirt = observation(34L, ObservationKind.CLOTHING, ObservationCategory.TOP, 35);
+
+		// when
+		var actual = CharacterStates.stateAt(List.of(shirt, tornSleeve), SCENES, 39);
+
+		// then
+		assertEquals(List.of(tornSleeve, shirt), actual);
+	}
+
+	@Test
+	void stateAt_expiredTemporaryInPassage_isDropped() {
+		// given
+		var tornSleeve = temporary(observation(35L, ObservationKind.CLOTHING, ObservationCategory.TOP, 30));
+		var shirt = observation(36L, ObservationKind.CLOTHING, ObservationCategory.TOP, 35);
+
+		// when
+		var actual = CharacterStates.stateAt(List.of(shirt, tornSleeve), SCENES, 40);
+
+		// then
+		assertEquals(List.of(shirt), actual);
 	}
 
 	@Test
@@ -144,6 +256,11 @@ class CharacterStatesTest {
 
 	private static CharacterObservation temporary(CharacterObservation observation) {
 		observation.setTemporary(true);
+		return observation;
+	}
+
+	private static CharacterObservation explicitChange(CharacterObservation observation) {
+		observation.setExplicitChange(true);
 		return observation;
 	}
 

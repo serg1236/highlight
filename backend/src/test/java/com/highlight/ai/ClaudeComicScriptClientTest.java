@@ -6,6 +6,7 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.highlight.ai.ComicScriptInput.CastMember;
 import com.highlight.config.AnthropicProperties;
 import com.highlight.config.ComicProperties;
+import com.highlight.config.ImageProperties;
 import com.highlight.entity.CharacterSex;
 import com.highlight.entity.PanelAspect;
 import com.highlight.entity.PanelShot;
@@ -33,10 +34,21 @@ class ClaudeComicScriptClientTest {
 	private static final String PANEL = """
 			{"shot":"%s","aspect":"WIDE","characters":[{"name":"Darcy","pose":"stands stiffly","looks":""}],
 			"composition":"[A] by the window","extras":"","dialog":[{"speaker":"Darcy","quote":"She is tolerable."}],
-			"sourceQuote":"He looked at her."}""";
+			"sourceQuote":"He looked at her.","cameraFacing":"back wall"}""";
+
+	private static final String CONTINUITY = """
+			"roomLayout":["window: left wall"],"cast":[{"name":"Darcy","outfit":"a white nightshirt","features":"",\
+			"props":"a candle","differsFromReference":true,"bodyDiffers":false}]""";
+
+	private static final ComicProperties.Image IMAGE = new ComicProperties.Image("gemini-3.1-flash-image",
+			List.of(new ComicProperties.ImageModel("gemini-3.1-flash-image", new ImageProperties.Pricing(
+					BigDecimal.ONE, BigDecimal.ONE))));
 
 	private static final AnthropicProperties.Pricing PRICING = new AnthropicProperties.Pricing(BigDecimal.ONE,
 			BigDecimal.ONE, 100_000, BigDecimal.ONE, BigDecimal.ONE);
+
+	private static final ComicProperties.Review REVIEW = new ComicProperties.Review(false, "claude-sonnet-5-5", "low",
+			PRICING, 3, 80, BigDecimal.ZERO);
 
 	private WireMockServer server;
 
@@ -55,7 +67,7 @@ class ClaudeComicScriptClientTest {
 				.build();
 		var properties = new AnthropicProperties("test-key", server.baseUrl(), "claude-haiku-5-5", 32000,
 				new AnthropicProperties.Effort("medium", "low"), Duration.ofSeconds(30), 0, PRICING);
-		var comicProperties = new ComicProperties(SCRIPT_MODEL, "medium", "medium", PRICING, 1500, 1);
+		var comicProperties = new ComicProperties(SCRIPT_MODEL, "medium", "medium", PRICING, 1500, 1, IMAGE, REVIEW);
 		client = new ClaudeComicScriptClient(new ClaudeStructuredCaller(anthropicClient, properties), comicProperties);
 	}
 
@@ -72,9 +84,10 @@ class ClaudeComicScriptClientTest {
 		var figure = new ComicScript.Figure("Darcy", "stands stiffly", "");
 		var line = new ComicScript.Line("Darcy", "She is tolerable.");
 		var panel = new ComicScript.Panel(PanelShot.ESTABLISHING, PanelAspect.WIDE, List.of(figure),
-				"[A] by the window", "", List.of(line), "He looked at her.");
-		var expected = new ExtractionResponse<>(new ComicScript("an empty ballroom", List.of(panel, panel)),
-				new TokenUsage(900, 400));
+				"[A] by the window", "", List.of(line), "He looked at her.", "back wall");
+		var look = new ComicScript.CastLook("Darcy", "a white nightshirt", "", "a candle", true, false);
+		var expected = new ExtractionResponse<>(new ComicScript("an empty ballroom", List.of(panel, panel),
+				List.of("window: left wall"), List.of(look)), new TokenUsage(900, 400));
 
 		// when
 		var actual = client.write(input(null));
@@ -89,6 +102,7 @@ class ClaudeComicScriptClientTest {
 				.withRequestBody(matchingJsonPath("$.output_config.format.type", equalTo("json_schema")))
 				.withRequestBody(matchingJsonPath("$.system", containing("Never reword, translate")))
 				.withRequestBody(matchingJsonPath("$.system", containing("looks stays empty for the cast")))
+				.withRequestBody(matchingJsonPath("$.system", containing("bare feet stay bare")))
 				.withRequestBody(matchingJsonPath("$.messages[0].content", equalTo("""
 						Panels: choose 2-10
 						Request: only the insult
@@ -97,7 +111,7 @@ class ClaudeComicScriptClientTest {
 						Setting: Regency England
 
 						Cast:
-						- Darcy (also: Mr. Darcy), MALE, speaks
+						- Darcy (also: Mr. Darcy), MALE, speaks; reference looks: male; dark wool great coat
 						- Elizabeth, FEMALE
 
 						Other characters of the book:
@@ -170,8 +184,9 @@ class ClaudeComicScriptClientTest {
 	private static ComicScriptInput input(Integer panelCount) {
 		return new ComicScriptInput("Before.", "He looked at her. \"She is tolerable.\"", "After.", "Assembly rooms",
 				"a crowded ballroom", TimeOfDay.EVENING, "Regency England",
-				List.of(new CastMember("Darcy", List.of("Mr. Darcy"), CharacterSex.MALE, true),
-						new CastMember("Elizabeth", List.of(), CharacterSex.FEMALE, false)),
+				List.of(new CastMember("Darcy", List.of("Mr. Darcy"), CharacterSex.MALE, true,
+								"male; dark wool great coat "),
+						new CastMember("Elizabeth", List.of(), CharacterSex.FEMALE, false, " ")),
 				List.of(new RosterEntry("Jane", List.of())), "only the insult", panelCount);
 	}
 
@@ -180,7 +195,7 @@ class ClaudeComicScriptClientTest {
 		for (var i = 0; i < panels; i++) {
 			items.append(i == 0 ? "" : ",").append(PANEL.formatted("ESTABLISHING"));
 		}
-		return "{\"backgroundDescription\":\"an empty ballroom\",\"panels\":[" + items + "]}";
+		return "{\"backgroundDescription\":\"an empty ballroom\",\"panels\":[" + items + "]," + CONTINUITY + "}";
 	}
 
 	private void stubMessage(String stopReason, String outputJson) {

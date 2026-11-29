@@ -88,6 +88,9 @@ class ClaudeCharacterExtractionClientTest {
 				.withRequestBody(matchingJsonPath("$.output_config.effort", equalTo("medium")))
 				.withRequestBody(matchingJsonPath("$.output_config.format.type", equalTo("json_schema")))
 				.withRequestBody(matchingJsonPath("$.system", containing("character data from novel excerpts")))
+				.withRequestBody(matchingJsonPath("$.system",
+						containing("report every garment put on and every garment taken off")))
+				.withRequestBody(matchingJsonPath("$.system", containing("Unusual beings: for a ghost, spirit")))
 				.withRequestBody(matchingJsonPath("$.messages[0].content",
 						containing("- Jane Bennet (also: Jane)\n\n<excerpt>\n[[CHAPTER 6: untitled]]\ntext</excerpt>"))));
 	}

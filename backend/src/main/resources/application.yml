@@ -73,7 +73,7 @@ highlight:
   comic:
     # Writes the panel-by-panel script; refused requests fall back to another model on the server.
     script-model: ${ANTHROPIC_COMIC_MODEL:claude-sonnet-5-5}
-    script-effort: medium
+    script-effort: high
     # Effort of the extraction model when it picks the scene for a prompt.
     selection-effort: medium
     # USD per 1M tokens of the script model. Keep in sync with script-model.
@@ -87,6 +87,40 @@ highlight:
     context-chars: 1500
     # Comics generated at once; their image calls share image.parallelism.
     concurrent-comics: 2
+    image:
+      # Image model of new comics (backgrounds, scene looks, panels); must be listed in models.
+      model: ${GEMINI_COMIC_IMAGE_MODEL:gemini-3-pro-image}
+      # Models a comic may be drawn with (a redraw can pick one), with USD per 1M tokens; image output is billed as
+      # output tokens. Keep in sync with ai.google.dev/pricing.
+      models:
+        - name: gemini-3.1-flash-image
+          pricing:
+            input: 0.30
+            output: 30.00
+        # Nano Banana Pro: better instruction following and character consistency, several times the price.
+        # Rates from third-party listings; check them on ai.google.dev/pricing.
+        - name: gemini-3-pro-image
+          pricing:
+            input: 2.00
+            output: 120.00
+    review:
+      # Checks every drawn panel against its script with Claude vision, then keeps it, edits it or draws it again.
+      enabled: ${COMIC_REVIEW_ENABLED:true}
+      model: ${ANTHROPIC_COMIC_REVIEW_MODEL:claude-sonnet-5-5}
+      effort: medium
+      # USD per 1M tokens of the review model. Keep in sync with review.model.
+      pricing:
+        input: 2.00
+        output: 10.00
+        long-context-threshold: 1000000
+        long-context-input: 2.00
+        long-context-output: 10.00
+      # Image calls per panel, the first drawing included; the best-scored drawing is kept.
+      max-attempts: 3
+      # A panel with no critical failure and at least this score (0-100) is accepted.
+      accept-score: 80
+      # No more attempts once the comic's image cost reaches this many USD; 0 means no limit.
+      max-image-cost-per-comic: 1.50
   storage:
     # Images are stored under <root>/book<id>/.
     root: ${STORAGE_ROOT:./data}

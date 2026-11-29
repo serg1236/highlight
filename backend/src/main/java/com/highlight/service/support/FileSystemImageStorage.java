@@ -27,7 +27,8 @@ public class FileSystemImageStorage implements ImageStorage {
 			"image/jpeg", "jpg",
 			"image/webp", "webp");
 
-	private static final String BASE_NAMES = "char_\\d+_\\d+_\\d+|comic_\\d+_bg|comic_\\d+_p\\d+_v\\d+";
+	private static final String BASE_NAMES = "char_\\d+_\\d+_\\d+|comic_\\d+_bg|comic_\\d+_p\\d+_v\\d+"
+											 + "|comic_\\d+_look_\\d+";
 
 	private static final Pattern BASE_NAME = Pattern.compile(BASE_NAMES);
 

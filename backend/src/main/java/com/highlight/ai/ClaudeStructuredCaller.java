@@ -1,6 +1,8 @@
 package com.highlight.ai;
 
 import com.anthropic.client.AnthropicClient;
+import com.anthropic.models.beta.messages.BetaBase64ImageSource;
+import com.anthropic.models.beta.messages.BetaContentBlockParam;
 import com.anthropic.models.beta.messages.BetaOutputConfig;
 import com.anthropic.models.beta.messages.BetaStopReason;
 import com.anthropic.models.messages.*;
@@ -9,10 +11,14 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+
 /**
  * Sends one Claude Messages API call with structured output, so the response always matches the record schema.
  * {@link #call} uses the configured model; {@link #callWithRefusalFallback} names its own model and lets the API
- * retry a refused request on a fallback model.
+ * retry a refused request on a fallback model; {@link #callWithImages} does the same with images in the message.
  */
 @Slf4j
 @Component
@@ -57,7 +63,45 @@ public class ClaudeStructuredCaller {
 	 */
 	public <T> ExtractionResponse<T> callWithRefusalFallback(String model, String systemPrompt, String userMessage,
 															 Class<T> type, String effort) {
-		var params = com.anthropic.models.beta.messages.MessageCreateParams.builder()
+		var params = fallbackParams(model, systemPrompt, type, effort)
+				.addUserMessage(userMessage)
+				.build();
+		return send(model, effort, type, anthropicClient.beta().messages().create(params));
+	}
+
+	/**
+	 * Like {@link #callWithRefusalFallback}, with a user message of images, each after its caption, and then the text.
+	 *
+	 * @throws ExtractionException when every model refuses, the output runs out of tokens or there is no content
+	 */
+	public <T> ExtractionResponse<T> callWithImages(String model, String systemPrompt, List<CaptionedImage> images,
+													String userMessage, Class<T> type, String effort) {
+		var content = new ArrayList<BetaContentBlockParam>();
+		for (var image : images) {
+			content.add(BetaContentBlockParam.ofText(image.caption()));
+			content.add(BetaContentBlockParam.ofImage(BetaBase64ImageSource.builder()
+					.data(Base64.getEncoder().encodeToString(image.bytes()))
+					.mediaType(BetaBase64ImageSource.MediaType.of(image.mimeType()))
+					.build()));
+		}
+		content.add(BetaContentBlockParam.ofText(userMessage));
+		var params = fallbackParams(model, systemPrompt, type, effort)
+				.addUserMessageOfContentBlockParams(content)
+				.build();
+		return send(model, effort, type, anthropicClient.beta().messages().create(params));
+	}
+
+	/**
+	 * An image of a Claude message, shown after its caption.
+	 *
+	 * @param mimeType image/jpeg, image/png, image/gif or image/webp
+	 */
+	public record CaptionedImage(String caption, byte[] bytes, String mimeType) {
+	}
+
+	private <T> com.anthropic.models.beta.messages.StructuredMessageCreateParams.Builder<T> fallbackParams(
+			String model, String systemPrompt, Class<T> type, String effort) {
+		return com.anthropic.models.beta.messages.MessageCreateParams.builder()
 				.model(model)
 				.maxTokens(properties.maxTokens())
 				.system(systemPrompt)
@@ -66,10 +110,11 @@ public class ClaudeStructuredCaller {
 				.outputConfig(com.anthropic.models.beta.messages.StructuredOutputConfig.<T>builder()
 						.effort(BetaOutputConfig.Effort.of(effort))
 						.format(type)
-						.build())
-				.addUserMessage(userMessage)
-				.build();
-		var response = anthropicClient.beta().messages().create(params);
+						.build());
+	}
+
+	private static <T> ExtractionResponse<T> send(String model, String effort, Class<T> type,
+												  com.anthropic.models.beta.messages.StructuredMessage<T> response) {
 		var usage = new TokenUsage(response.usage().inputTokens(), response.usage().outputTokens());
 		var stopReason = response.stopReason().orElse(null);
 		log.info("Claude call finished: type={}, model={}, answeredBy={}, effort={}, stopReason={}, inputTokens={}, "

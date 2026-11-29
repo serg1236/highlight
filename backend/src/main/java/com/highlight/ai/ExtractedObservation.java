@@ -18,7 +18,8 @@ public record ExtractedObservation(
 		String quote,
 		@JsonPropertyDescription("Number from the nearest preceding [[CHAPTER n: ...]] marker")
 		int chapter,
-		@JsonPropertyDescription("True only when the text says the appearance, clothing or role changed")
+		@JsonPropertyDescription("True only when the text says the appearance, clothing or role changed, "
+								 + "including every garment put on or taken off")
 		boolean explicitChange,
 		@JsonPropertyDescription("True when the quote implies the fact rather than stating it; only for AGE and ROLE")
 		boolean inferred,

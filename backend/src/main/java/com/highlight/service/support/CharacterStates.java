@@ -14,8 +14,19 @@ import java.util.stream.Stream;
  * What a character looks like at a point of the story, from their cited observations. Observations whose quote could
  * not be located have no offset and are ignored everywhere. A temporary observation (an injury, blood, torn clothes)
  * expires at the end of the scene it is stated in; from then on the category shows its previous observation again.
+ * <p>
+ * Observations of one category stated in one passage describe things shown together (a pointed nose and a wiry
+ * chin, a belt and a branch carried in the hand), so the drawn state keeps all of them. A passage ends where the next
+ * observation of the category starts more than {@link #PASSAGE_LENGTH} characters after the previous one or is an
+ * explicit change; a garment put on or taken off therefore replaces what was shown before.
  */
 public final class CharacterStates {
+
+	/**
+	 * Largest gap, in characters of book text, between consecutive observations of one category in one passage:
+	 * about a long paragraph.
+	 */
+	static final int PASSAGE_LENGTH = 1000;
 
 	private CharacterStates() {
 	}
@@ -34,18 +45,23 @@ public final class CharacterStates {
 	}
 
 	/**
-	 * The state to draw at {@code offset}: the latest observation of each category, or, for a category not yet
-	 * observed there, the earliest lasting one of the book. A later description beats an invented detail, but a
-	 * temporary state from elsewhere in the story is never borrowed.
+	 * The state to draw at {@code offset}: the passage of the latest observation of each category, or, for a category
+	 * not yet observed there, the passage of the earliest lasting one of the book. A later description beats an
+	 * invented detail, but a temporary state from elsewhere in the story is never borrowed.
 	 */
 	public static List<CharacterObservation> stateAt(Collection<CharacterObservation> observations,
 													 SceneBoundaries scenes, int offset) {
-		var state = latestAt(observations, scenes, offset);
-		located(observations)
+		var anchors = located(observations)
 				.filter(observation -> !observation.isTemporary())
-				.forEach(observation -> state.merge(observation.getCategory(), observation,
-						(current, candidate) -> current));
-		return state.values().stream()
+				.collect(Collectors.toMap(CharacterObservation::getCategory, observation -> observation,
+						(earliest, candidate) -> earliest, () -> new EnumMap<>(ObservationCategory.class)));
+		var latest = latestAt(observations, scenes, offset);
+		anchors.putAll(latest);
+		return anchors.values().stream()
+				.flatMap(anchor -> passageOf(observations, anchor)
+						.filter(member -> anchor == latest.get(anchor.getCategory())
+								? isShownAt(member, scenes, offset)
+								: !member.isTemporary()))
 				.sorted(Comparator.comparing(CharacterObservation::getCategory))
 				.toList();
 	}
@@ -85,13 +101,40 @@ public final class CharacterStates {
 	}
 
 	/**
-	 * False when a later observation of the same category replaced the temporary one before it expired, so its
-	 * expiry changes nothing visible.
+	 * False when a later observation of the same category from another passage replaced the temporary one before it
+	 * expired, so its expiry changes nothing visible.
 	 */
 	private static boolean shownUntilExpiry(Collection<CharacterObservation> observations, SceneBoundaries scenes,
 											CharacterObservation temporary) {
 		var shown = latestAt(observations, scenes, expiry(temporary, scenes) - 1).get(temporary.getCategory());
-		return shown == temporary;
+		return passageOf(observations, shown).anyMatch(member -> member == temporary);
+	}
+
+	private static boolean isShownAt(CharacterObservation observation, SceneBoundaries scenes, int offset) {
+		return observation.getStartOffset() <= offset
+			   && (!observation.isTemporary() || expiry(observation, scenes) > offset);
+	}
+
+	/**
+	 * The located observations of the anchor's category in the anchor's passage, in story order.
+	 */
+	private static Stream<CharacterObservation> passageOf(Collection<CharacterObservation> observations,
+														  CharacterObservation anchor) {
+		var passages = new ArrayList<List<CharacterObservation>>();
+		CharacterObservation previous = null;
+		for (var observation : located(observations)
+				.filter(candidate -> candidate.getCategory() == anchor.getCategory())
+				.toList()) {
+			if (previous == null || observation.isExplicitChange()
+				|| observation.getStartOffset() - previous.getStartOffset() > PASSAGE_LENGTH) {
+				passages.add(new ArrayList<>());
+			}
+			passages.getLast().add(observation);
+			previous = observation;
+		}
+		return passages.stream()
+				.filter(passage -> passage.contains(anchor))
+				.flatMap(List::stream);
 	}
 
 	private static Stream<CharacterObservation> located(Collection<CharacterObservation> observations) {

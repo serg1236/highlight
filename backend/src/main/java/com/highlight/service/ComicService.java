@@ -39,6 +39,17 @@ public interface ComicService {
 	ComicPanelImageDto regeneratePanel(Long panelId, String prompt);
 
 	/**
+	 * Queues a new comic that copies the comic's script (panels, characters, dialog, continuity sheet) and draws it
+	 * again, without a Claude call, so image models and prompts can be compared on the same script.
+	 *
+	 * @param imageModel one of the configured comic image models; null for the default
+	 * @return the new comic, PENDING
+	 * @throws com.highlight.exception.ConflictException       when the comic has not finished or has no script
+	 * @throws com.highlight.exception.InvalidRequestException when the image model is not configured
+	 */
+	ComicDto redraw(Long comicId, String imageModel);
+
+	/**
 	 * @throws com.highlight.exception.ResourceNotFoundException when the comic is unknown or its background is not
 	 *                                                           READY
 	 */

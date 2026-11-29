@@ -33,7 +33,19 @@ public class ComicDto {
 
 	private String scriptModel;
 
+	private String imageModel;
+
+	/**
+	 * The comic this one was redrawn from; null for a comic with its own script.
+	 */
+	private Long sourceComicId;
+
 	private String backgroundDescription;
+
+	/**
+	 * Where the fixed objects of the location are, which every panel keeps; null when the script gave none.
+	 */
+	private String roomLayout;
 
 	private ImageStatus backgroundStatus;
 

@@ -56,6 +56,10 @@
     {
       "key": "panelPrompt",
       "value": "make it rain"
+    },
+    {
+      "key": "comicImageModel",
+      "value": "gemini-3-pro-image"
     }
   ],
   "item": [
@@ -678,7 +682,7 @@
                 "{{comicId}}"
               ]
             },
-            "description": "Status (PENDING, SCRIPTING, DRAWING_BACKGROUND, DRAWING_PANELS, READY, FAILED), background status and URL, token usage, costUsd, imageCostUsd, errorMessage and the panels in reading order: shot, aspect, composition, extras, source quote and offsets, visible characters (label, name, characterId, portraitId, pose), dialog lines and every image version (oldest first; show the highest READY one). Stores the first panel's id in `panelId` and its newest READY image id in `panelImageId`.\n\nErrors: 404 for an unknown comic id."
+            "description": "Status (PENDING, SCRIPTING, DRAWING_BACKGROUND, DRAWING_PANELS, READY, FAILED), background status and URL, token usage, costUsd, imageCostUsd, errorMessage roomLayout (fixed objects of the location and their walls) and the panels in reading order: shot, aspect, composition, cameraFacing, extras, source quote and offsets, visible characters (label, name, characterId, portraitId, pose), dialog lines and every image version (oldest first; show the highest READY one; a READY image has `bubbleArea`, the 0-1 fractions x, y, width, height of its largest low-detail area for speech bubbles, or null, `reviewScore` (0-100, null when not reviewed) and `attempts`, the drawings made for it). Stores the first panel's id in `panelId` and its newest READY image id in `panelImageId`.\n\nErrors: 404 for an unknown comic id."
           }
         },
         {
@@ -699,6 +703,54 @@
               ]
             },
             "description": "Image bytes of the comic's empty background with `Cache-Control: max-age=31536000, public, immutable`.\n\nErrors: 404 for an unknown comic id or until the background is READY."
+          }
+        },
+        {
+          "name": "Redraw comic",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 202', () => pm.response.to.have.status(202));",
+                  "if (pm.response.code === 202) {",
+                  "    pm.collectionVariables.set('comicId', pm.response.json().id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/comics/{{comicId}}/redraw",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "comics",
+                "{{comicId}}",
+                "redraw"
+              ]
+            },
+            "description": "Queues a new comic drawn again from this comic's script (panels, characters, dialog, room layout and looks are copied; no Claude call), and returns 202 with it: PENDING, `sourceComicId` set to the original and `imageModel` the model it will be drawn with. The body is optional; `imageModel` must be one of `highlight.comic.image.models` (default: `highlight.comic.image.model`). Use it to compare image models or prompt changes on the same script. Stores the new comic's id in `comicId`; poll Get comic until it is READY or FAILED.\n\nErrors: 400 for an image model that is not configured or longer than 100 characters, 404 for an unknown comic id, 409 when the comic is not READY or FAILED, has no panels or lost its scene, or the book is not GENERATING_CHARACTERS or READY.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"imageModel\": \"{{comicImageModel}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           }
         },
         {

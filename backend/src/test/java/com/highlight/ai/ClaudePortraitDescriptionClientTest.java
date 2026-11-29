@@ -81,6 +81,9 @@ class ClaudePortraitDescriptionClientTest {
 				.withRequestBody(matchingJsonPath("$.output_config.effort", equalTo("low")))
 				.withRequestBody(matchingJsonPath("$.system", containing("character reference image")))
 				.withRequestBody(matchingJsonPath("$.system", containing("An observation marked (later)")))
+				.withRequestBody(matchingJsonPath("$.system", containing("Unusual beings stay unusual")))
+				.withRequestBody(matchingJsonPath("$.system",
+						containing("A body part the observations call bare stays bare")))
 				.withRequestBody(matchingJsonPath("$.messages[0].content", equalTo("Sex: FEMALE\n\n"
 																				   + "Appearance:\n- [HAIR] dark curls\n- [AGE] about twenty (implied)\n"
 																				   + "- [MARKS] bruised cheek (later)\n\n"

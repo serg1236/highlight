@@ -17,5 +17,7 @@ public interface ComicPanelImageRepository extends JpaRepository<ComicPanelImage
 	 */
 	Optional<ComicPanelImage> findFirstByPanelIdOrderByVersionDesc(Long panelId);
 
+	Optional<ComicPanelImage> findFirstByPanelIdAndStatusOrderByVersionDesc(Long panelId, ImageStatus status);
+
 	List<ComicPanelImage> findAllByStatusIn(Collection<ImageStatus> statuses);
 }

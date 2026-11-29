@@ -61,6 +61,32 @@ public class ComicPanelImage {
 
 	private String errorMessage;
 
+	/**
+	 * Review score (0-100) of the kept drawing; null when the panel was not reviewed or its review failed.
+	 */
+	private Integer reviewScore;
+
+	/**
+	 * Drawings made for this image, the first included; only the best-scored one is kept.
+	 */
+	@Builder.Default
+	@Column(nullable = false)
+	private int attempts = 1;
+
+	/**
+	 * Largest low-detail rectangle of the image, for speech bubbles, as fractions of its width and height from the
+	 * top-left corner; all null when none was found.
+	 */
+	@Column(name = "bubble_x")
+	private Double bubbleX;
+
+	@Column(name = "bubble_y")
+	private Double bubbleY;
+
+	private Double bubbleWidth;
+
+	private Double bubbleHeight;
+
 	@CreationTimestamp
 	@Column(updatable = false)
 	private Instant createdAt;

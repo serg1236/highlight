@@ -20,6 +20,10 @@ public record ComicScriptInput(String before, String scene, String after, String
 							   String locationDescription, TimeOfDay timeOfDay, String setting, List<CastMember> cast,
 							   List<RosterEntry> otherCharacters, String request, Integer panelCount) {
 
-	public record CastMember(String name, List<String> aliases, CharacterSex sex, boolean speaks) {
+	/**
+	 * @param looks what the character's reference image shows: the book's appearance, clothing and role at the
+	 *              scene's start, e.g. "male; grey hair; dark wool great coat"; null when unknown
+	 */
+	public record CastMember(String name, List<String> aliases, CharacterSex sex, boolean speaks, String looks) {
 	}
 }

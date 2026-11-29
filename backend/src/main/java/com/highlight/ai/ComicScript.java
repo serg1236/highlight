@@ -7,14 +7,22 @@ import com.highlight.entity.PanelShot;
 import java.util.List;
 
 /**
- * Structured output of the script call: the empty location and the panels in reading order.
+ * Structured output of the script call: the empty location, the panels in reading order, and the continuity sheet
+ * that keeps every panel consistent: where the fixed objects of the location are, and how each visible cast member
+ * looks in this scene.
  */
 public record ComicScript(
 		@JsonPropertyDescription("The scene's location with no people in it, at most 60 words of English: "
 								 + "architecture, furniture, objects, light for the time of day, weather. No names")
 		String backgroundDescription,
 		@JsonPropertyDescription("Panels in reading order")
-		List<Panel> panels) {
+		List<Panel> panels,
+		@JsonPropertyDescription("Up to 8 fixed objects of the location with where they are, in English, e.g. "
+								 + "'window: left wall', 'four-poster bed: back wall, centre'. No names")
+		List<String> roomLayout,
+		@JsonPropertyDescription("How each named cast member who is visible in any panel looks in this scene, one "
+								 + "entry per cast member")
+		List<CastLook> cast) {
 
 	public record Panel(
 			PanelShot shot,
@@ -23,7 +31,7 @@ public record ComicScript(
 			List<Figure> characters,
 			@JsonPropertyDescription("What the panel shows, in English: placement, action, camera angle, light. "
 									 + "Visible characters only as [A], [B], [C] in the order of characters. No names, "
-									 + "no dialog")
+									 + "no dialog, no looks or clothing of [A], [B] or [C]")
 			String composition,
 			@JsonPropertyDescription("Unnamed people in the panel, in English, e.g. 'two footmen by the door'; empty "
 									 + "when none")
@@ -32,18 +40,39 @@ public record ComicScript(
 			List<Line> dialog,
 			@JsonPropertyDescription("One sentence of the scene text that the panel shows, copied character for "
 									 + "character")
-			String sourceQuote) {
+			String sourceQuote,
+			@JsonPropertyDescription("Which wall or side of the location the camera looks at, named as in "
+									 + "roomLayout, e.g. 'right wall (fireplace)'")
+			String cameraFacing) {
 	}
 
 	public record Figure(
 			@JsonPropertyDescription("The character's name as the cast gives it")
 			String name,
-			@JsonPropertyDescription("Pose, action, expression and gaze, in English, without names")
+			@JsonPropertyDescription("Pose, action, expression and gaze, in English, without names or clothing")
 			String pose,
 			@JsonPropertyDescription("Only for someone not in the cast or other characters: apparent age, build, "
 									 + "hair and clothing in English, at most 30 words, the same in every panel; empty "
 									 + "for known characters")
 			String looks) {
+	}
+
+	public record CastLook(
+			@JsonPropertyDescription("The character's name as the cast gives it")
+			String name,
+			@JsonPropertyDescription("What they wear in this scene from head to feet, with colours, in English, at most "
+									 + "40 words. No names")
+			String outfit,
+			@JsonPropertyDescription("Distinctive visible features the scene states, in English; empty when none. No "
+									 + "names")
+			String features,
+			@JsonPropertyDescription("What they carry, by shape, size and material, in English; empty when nothing")
+			String props,
+			@JsonPropertyDescription("Whether outfit, features or props differ from the reference looks in the cast")
+			boolean differsFromReference,
+			@JsonPropertyDescription("Whether the scene gives them another body, age or proportions than the "
+									 + "reference looks")
+			boolean bodyDiffers) {
 	}
 
 	public record Line(

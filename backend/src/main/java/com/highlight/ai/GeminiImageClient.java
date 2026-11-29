@@ -24,21 +24,22 @@ public class GeminiImageClient implements ImageGenerationClient {
 	private final ImageProperties properties;
 
 	@Override
-	public GeneratedImage generate(String prompt) {
-		return generate(prompt, List.of(), properties.aspectRatio());
+	public GeneratedImage generateWith(String model, String prompt) {
+		return generateWith(model, prompt, List.of(), properties.aspectRatio());
 	}
 
 	@Override
-	public GeneratedImage edit(String prompt, SourceImage source) {
-		return generate(prompt, List.of(source), properties.aspectRatio());
+	public GeneratedImage editWith(String model, String prompt, SourceImage source) {
+		return generateWith(model, prompt, List.of(source), properties.aspectRatio());
 	}
 
 	@Override
-	public GeneratedImage generate(String prompt, List<SourceImage> references, String aspectRatio) {
+	public GeneratedImage generateWith(String model, String prompt, List<SourceImage> references,
+									   String aspectRatio) {
 		var parts = new ArrayList<Part>();
 		references.forEach(reference -> parts.add(Part.fromBytes(reference.bytes(), reference.mimeType())));
 		parts.add(Part.fromText(prompt));
-		return call(Content.fromParts(parts.toArray(Part[]::new)), aspectRatio, references.size());
+		return call(model, Content.fromParts(parts.toArray(Part[]::new)), aspectRatio, references.size());
 	}
 
 	@Override
@@ -46,19 +47,19 @@ public class GeminiImageClient implements ImageGenerationClient {
 		return properties.model();
 	}
 
-	private GeneratedImage call(Content content, String aspectRatio, int referenceCount) {
+	private GeneratedImage call(String model, Content content, String aspectRatio, int referenceCount) {
 		var config = GenerateContentConfig.builder()
 				.responseModalities("TEXT", "IMAGE")
 				.imageConfig(ImageConfig.builder().aspectRatio(aspectRatio))
 				.build();
-		var response = geminiClient.models.generateContent(properties.model(), content, config);
+		var response = geminiClient.models.generateContent(model, content, config);
 		var usage = response.usageMetadata();
 		var inputTokens = usage.flatMap(GenerateContentResponseUsageMetadata::promptTokenCount).orElse(0);
 		var outputTokens = usage.flatMap(GenerateContentResponseUsageMetadata::candidatesTokenCount).orElse(0)
 						   + usage.flatMap(GenerateContentResponseUsageMetadata::thoughtsTokenCount).orElse(0);
 		var image = imageOf(response, inputTokens, outputTokens);
 		log.info("Gemini image call finished: model={}, references={}, aspectRatio={}, mimeType={}, bytes={}, "
-				 + "inputTokens={}, outputTokens={}", properties.model(), referenceCount, aspectRatio, image.mimeType(),
+				 + "inputTokens={}, outputTokens={}", model, referenceCount, aspectRatio, image.mimeType(),
 				image.bytes().length, inputTokens, outputTokens);
 		return image;
 	}

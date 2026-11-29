@@ -22,7 +22,7 @@ public class ClaudeComicScriptClient implements ComicScriptClient {
 	static final String SCRIPT_PROMPT = """
 			You adapt one scene of a novel into a short comic. You get the scene text between <scene> tags, a little \
 			text before and after it for context only, the location, the time of day, the book's setting, the cast \
-			and possibly the reader's request and the number of panels.
+			with the looks of their reference images, and possibly the reader's request and the number of panels.
 
 			Panels
 			- Write exactly the requested number of panels. Without a number, choose 2 to 10 to fit the scene, about \
@@ -42,16 +42,39 @@ public class ClaudeComicScriptClient implements ComicScriptClient {
 			other characters; for anyone else named in the text, describe their apparent age, build, hair and \
 			clothing from the text or plausibly for the setting, identically in every panel.
 			- composition: concrete and visual: who stands where, what they do, camera angle, light. Refer to the \
-			visible characters only as [A], [B] and [C], in the order of characters. Describe only what is seen.
+			visible characters only as [A], [B] and [C], in the order of characters. Describe only what is seen. \
+			Never describe how [A], [B] or [C] look or what they wear: their looks come from reference images.
+			- Describe a prop by its shape, size and material, not by a rare or period name: "a tall cone-shaped \
+			metal candle snuffer", not "an extinguisher cap".
 			- extras: unnamed people in the panel, such as servants or a crowd; empty when there are none.
 			- sourceQuote: one sentence of the scene text that the panel shows, copied character for character.
+			- cameraFacing: the wall or side the camera looks at, named as in roomLayout. The establishing view \
+			faces the back wall; a reverse shot faces the front wall.
+
+			Continuity
+			- cast: one entry for every cast member visible in any panel, the same for the whole scene.
+			- outfit: what they wear in this scene. Follow the scene text, then common sense for the situation even \
+			when it contradicts the reference looks: in bed or just risen means nightclothes, at home means no hat or \
+			outdoor coat, bare feet stay bare. Invent plausible clothes for the period when the text does not say.
+			- features: the distinctive visible features the scene text states, such as a light shining from the \
+			head, a child's size, bare feet or long white hair. When bodyDiffers, describe the whole look: apparent \
+			age, build, face, hair and skin.
+			- props: what they carry, by shape, size and material.
+			- differsFromReference: true when outfit, features or props differ from the reference looks or the cast \
+			gives no looks. bodyDiffers: true when the scene gives them another body, age or proportions than the \
+			reference looks, such as a child where the reference shows an adult.
+			- roomLayout: up to 8 fixed objects of the location and where they are, seen from the establishing \
+			view: "window: left wall", "four-poster bed: back wall, centre", "fireplace: right wall". Use back wall, \
+			left wall, right wall and front wall (behind the establishing camera); outdoors use ahead, left, right \
+			and behind. Every panel keeps every object where the layout puts it.
 
 			Background
 			- backgroundDescription: the location with nobody in it: architecture, furniture, objects, light for the \
 			time of day, weather.
 
 			Write every field except quote and sourceQuote in English. Never write a name of a person, the book's \
-			title or a real person in composition, pose, extras or backgroundDescription.
+			title or a real person in composition, pose, extras, backgroundDescription, roomLayout, outfit, features \
+			or props.
 			""";
 
 	private static final String NONE = "none";
@@ -92,7 +115,8 @@ public class ClaudeComicScriptClient implements ComicScriptClient {
 				.map(member -> member.name()
 							   + (member.aliases().isEmpty() ? "" : " (also: " + String.join(", ", member.aliases()) + ")")
 							   + ", " + member.sex()
-							   + (member.speaks() ? ", speaks" : ""))
+							   + (member.speaks() ? ", speaks" : "")
+							   + (isBlank(member.looks()) ? "" : "; reference looks: " + member.looks().strip()))
 				.toList());
 	}
 
