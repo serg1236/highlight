@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>highlight prototype</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+/*
+ VOICE: calm keeper's notebook; plain labels.
+ IDEA: a harbour: the lighthouse is home, the signpost is the menu, books sit on a shelf.
+ PICTURE: the harbour scene with the lighthouse at its centre on the home screen.
+ COLOUR and TYPE: tokens.css only.
+ LAYOUT: signpost rail from 900px, tab bar below; one column on phones.
+*/
+/* Harbour */
+.harbour { position: relative; overflow: hidden; padding: clamp(24px, 4vw, 48px) clamp(16px, 4vw, 48px) 0; background: linear-gradient(180deg, transparent 74%, var(--sea-soft) 74%); border-bottom: var(--stroke) solid var(--ink); }
+.harbour__grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 270px) minmax(0, 1fr); gap: clamp(16px, 3vw, 40px); align-items: center; max-width: var(--content-max); margin: 0 auto; }
+.harbour__art { position: relative; z-index: 1; align-self: end; }
+.harbour__art .gulls { position: absolute; top: 4%; right: -40%; width: 80px; }
+.harbour__text p { color: var(--ink-soft); font-size: 17px; }
+.harbour [data-art="waves"] { margin: -24px calc(-1 * clamp(16px, 4vw, 48px)) 0; position: relative; z-index: 2; }
+.harbour [data-art="waves"] svg { width: 100%; height: 36px; }
+.signpost--center { padding: 10px 0 30px; gap: 12px; }
+.signpost--center::before { left: calc(50% - 8px); }
+.signpost--center::after { left: calc(50% - 24px); }
+.signpost--center .sign { width: 82%; min-height: 54px; font-size: 21px; }
+.signpost--center li:nth-child(odd) .sign { margin-left: auto; }
+@media (max-width: 899px) {
+	.harbour__grid { grid-template-columns: minmax(0, 1fr); text-align: center; }
+	.harbour__text p { margin-inline: auto; }
+	.harbour__art { width: 180px; margin: 0 auto; order: 1; }
+	.harbour__signs { order: 2; padding-bottom: 28px; }
+	.signpost--center::before, .signpost--center::after { display: none; }
+	.signpost--center .sign { width: 100%; margin: 0 !important; }
+	.harbour { background: none; }
+	.harbour [data-art="waves"] { display: none; }
+}
+.section-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; margin-bottom: var(--s5); }
+.section-head h1, .section-head h2 { margin: 0; }
+
+/* Shelf */
+.book { display: grid; padding: 0; overflow: hidden; }
+.book__cover { position: relative; display: grid; align-content: end; min-height: 150px; padding: 16px 18px; border-bottom: var(--stroke) solid var(--ink); background: repeating-linear-gradient(90deg, transparent 0 22px, rgb(51 41 31 / .05) 22px 24px), var(--paint, var(--paint-cast)); color: #33291F; }
+.book__cover b { font: 26px/1.05 var(--font-display); text-wrap: balance; max-width: 80%; }
+.book__cover span { font: 600 14px/1.3 var(--font-ui); opacity: .8; }
+.book__cover .climb__art { position: absolute; right: 12px; top: 12px; width: 44px; }
+.book__body { display: grid; gap: 10px; padding: 14px 18px 18px; font-size: 14px; }
+.book__body .row { gap: 6px; }
+.book--add { color: inherit; text-decoration: none; display: grid; place-items: center; gap: 8px; min-height: 260px; border-style: dashed; box-shadow: none; text-align: center; }
+.book--add svg { width: 150px; }
+
+/* Book overview */
+.book-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: start; margin-bottom: var(--s5); }
+.book-head h1 { margin-bottom: 4px; }
+.examples { display: flex; flex-wrap: wrap; gap: 8px; }
+.examples button { min-height: 36px; padding: 6px 12px; border: 1.5px dashed var(--ink); border-radius: var(--r-pill); background: transparent; color: var(--ink); font: 600 14px/1.2 var(--font-ui); cursor: pointer; }
+.examples button:hover { background: var(--lamp-glow); border-style: solid; }
+.two { display: grid; gap: var(--s5); grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); margin-top: var(--s5); }
+.mini-comic { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; align-items: center; color: inherit; text-decoration: none; padding: 8px 0; }
+.mini-comic + .mini-comic { border-top: 1.5px dashed var(--ink-faint); }
+.mini-comic .panel { box-shadow: none; border-width: 2px; }
+.mini-comic b { display: block; font: 18px/1.2 var(--font-display); }
+
+/* Character */
+.char-hero { display: grid; gap: var(--s5); }
+.char-hero .postcard { width: min(320px, 82%); margin: 10px auto 0; }
+.versions { display: flex; gap: 10px; justify-content: center; }
+.versions button { width: 56px; padding: 3px; border: var(--stroke) solid var(--ink-faint); border-radius: 6px; background: var(--card); cursor: pointer; }
+.versions button[aria-pressed="true"] { border-color: var(--ink); box-shadow: 0 0 0 4px var(--lamp-glow); }
+.versions svg { border-radius: 3px; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 4px 0 14px; color: var(--ink-soft); font-size: 15px; }
+.facts b { color: var(--ink); }
+.evidence { display: grid; gap: var(--s5); }
+.evidence h2 { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.obs { display: grid; gap: 8px; padding: 12px 0; border-top: 1.5px dashed var(--ink-faint); }
+.obs__head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.obs__head b { font-size: 16px; }
+.obs__cat { font: 700 var(--fs-micro)/1 var(--font-ui); color: var(--ink-soft); min-width: 64px; }
+
+/* Scenes */
+.scene { display: grid; grid-template-columns: 70px minmax(0, 1fr) auto; gap: 16px; align-items: start; padding: 16px 18px; }
+.scene__pos { font: 22px/1 var(--font-display); }
+.scene__pos small { display: block; margin-top: 4px; font: 600 var(--fs-micro)/1.2 var(--font-ui); color: var(--ink-soft); }
+.scene p { margin: 0 0 8px; }
+.scene .porthole { --size: 36px; }
+.scene .porthole__speaks { width: 18px; height: 16px; right: -5px; bottom: -3px; }
+.scene .porthole__speaks .ico { width: 10px; height: 10px; }
+.scene-list { display: grid; gap: 12px; }
+.filters { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; margin-bottom: var(--s5); }
+@media (max-width: 599px) {
+	.scene { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+	.scene__pos { display: flex; gap: 8px; align-items: baseline; font-size: 18px; }
+	.filters { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* New comic */
+.composer { display: grid; gap: var(--s4); }
+details.adv summary { cursor: pointer; font-weight: 700; min-height: var(--tap); display: flex; align-items: center; gap: 8px; list-style: none; }
+details.adv summary::-webkit-details-marker { display: none; }
+details.adv summary::before { content: ""; width: 8px; height: 8px; border: solid var(--ink); border-width: 0 2px 2px 0; rotate: -45deg; transition: rotate var(--t-med); }
+details.adv[open] summary::before { rotate: 45deg; }
+.picks { display: grid; gap: 14px; }
+.alt { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; }
+.why { margin: 8px 0 12px; padding-left: 12px; border-left: 3px solid var(--lamp); font-size: 15px; color: var(--ink-soft); }
+
+/* Comic reader */
+.comic-head { display: grid; gap: 10px; margin-bottom: var(--s5); }
+.line { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; }
+.line .porthole { --size: 30px; padding: 2px; }
+.line q { font-family: var(--font-book); font-style: italic; }
+.panel-meta details summary { cursor: pointer; font: 700 var(--fs-small)/1.3 var(--font-ui); color: var(--ink-soft); min-height: 32px; display: flex; align-items: center; }
+.panel-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+/* Places */
+.place { padding: 18px; }
+.place p { font-size: 15px; color: var(--ink-soft); margin: 0; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="illustrations.js"></script>
+<script>
+{
+	const ico = (n) => `<svg class="ico" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+	const pic = (who, mood = 'calm') => HL.art.portrait({ who, mood });
+	const port = (who, speaks, size) => `<span class="porthole"${size ? ` style="--size:${size}px"` : ''}>${pic(who)}${speaks ? `<span class="porthole__speaks">${ico('bubble')}</span>` : ''}</span>`;
+	const TIME = { DAY: ['sun', 'Day'], EVENING: ['dawn', 'Evening'], NIGHT: ['moon', 'Night'], DAWN: ['dawn', 'Dawn'] };
+
+	const BOOKS = [
+		{ id: 1, title: 'Pride and Prejudice', author: 'Jane Austen', lang: 'English', paint: '--paint-overview', status: 'READY', step: 4, stats: '31 characters · 214 scenes · 3 comics', cost: '$0.71 · images $5.10' },
+		{ id: 2, title: 'Тіні забутих предків', author: 'Михайло Коцюбинський', lang: 'Ukrainian', paint: '--paint-world', status: 'EXTRACTING_SCENES', step: 2, part: [5, 9], cost: '$0.09 so far' },
+		{ id: 3, title: 'The Hound of the Baskervilles', author: 'Arthur Conan Doyle', lang: 'English', paint: '--paint-scenes', status: 'GENERATING_CHARACTERS', step: 3, stats: '22 characters · 96 scenes · portraits 5 of 8', cost: '$0.12 · images $0.31' },
+		{ id: 4, title: 'Dracula', author: 'Bram Stoker', lang: 'English', paint: '--paint-cast', status: 'FAILED', step: 1, error: 'Claude stopped while reading part 7: the answer was cut off.', cost: '$0.05' },
+	];
+	const STATUS = {
+		READY: ['tag--ok', 'Lamp lit'], EXTRACTING_SCENES: ['tag--info', 'Mapping scenes'], GENERATING_CHARACTERS: ['tag--warn', 'Drawing portraits'], FAILED: ['tag--bad', 'The lamp went out'],
+	};
+	const CAST = [
+		['elizabeth', 'Elizabeth Bennet', 168, 'Base · v2'], ['darcy', 'Mr Darcy', 112, 'Base · v1'], ['jane', 'Jane Bennet', 74, 'Base · v1'], ['bingley', 'Mr Bingley', 61, 'Base · v1'],
+		['mrsbennet', 'Mrs Bennet', 58, 'Base · v1'], ['collins', 'Mr Collins', 33, 'Base · v1'], ['lydia', 'Lydia Bennet', 41, 'Imagined · v1'],
+	];
+	const SCENES = [
+		{ ch: 1, pct: 0, sum: 'Mrs Bennet tells Mr Bennet that Netherfield Park is let at last, to a young man of large fortune.', place: 'Longbourn, morning room', time: 'DAY', cast: [['mrsbennet', 1], ['collins', 0]] },
+		{ ch: 3, pct: 3, sum: 'At the Meryton assembly Bingley dances every dance; Darcy refuses to dance and slights Elizabeth within her hearing.', place: 'Meryton assembly rooms', time: 'EVENING', cast: [['bingley', 1], ['darcy', 1], ['elizabeth', 0]], comic: true },
+		{ ch: 6, pct: 7, sum: 'At Lucas Lodge, Sir William presses Darcy to dance with Elizabeth, and she declines.', place: 'Lucas Lodge', time: 'EVENING', cast: [['elizabeth', 1], ['darcy', 1]] },
+		{ ch: 7, pct: 9, sum: 'Elizabeth walks three miles across muddy fields to Netherfield to nurse Jane.', place: 'Fields near Longbourn', time: 'DAY', shift: 'Next morning', cast: [['elizabeth', 1], ['jane', 0]] },
+		{ ch: 8, pct: 11, sum: 'Miss Bingley mocks Elizabeth\'s muddy petticoat while Darcy defends her fine eyes.', place: 'Netherfield, drawing room', time: 'EVENING', cast: [['bingley', 1], ['darcy', 1]] },
+		{ ch: 18, pct: 23, sum: 'At the Netherfield ball Elizabeth dances with Darcy and presses him about Wickham.', place: 'Netherfield, ballroom', time: 'NIGHT', shift: 'Two weeks later', cast: [['elizabeth', 1], ['darcy', 1], ['collins', 1]] },
+	];
+	const OBS = {
+		Appearance: [
+			['Eyes', 'dark, expressive', '“…rendered uncommonly intelligent by the beautiful expression of her <mark>dark eyes</mark>.”', 'Chapter 6 · 7%', []],
+			['Build', 'light, pleasing figure', '“…he was forced to acknowledge <mark>her figure to be light and pleasing</mark>…”', 'Chapter 6 · 7%', []],
+			['Face', 'flushed from walking', '“…dirty stockings, and <mark>a face glowing with the warmth of exercise</mark>.”', 'Chapter 7 · 9%', ['temporary']],
+			['Age', 'about twenty', '“<mark>With three younger sisters grown up</mark>…”', 'Chapter 29 · 33%', ['inferred']],
+		],
+		Clothing: [
+			['Bottom', 'petticoat deep in mud', '“I hope you saw <mark>her petticoat, six inches deep in mud</mark>…”', 'Chapter 8 · 11%', ['temporary']],
+		],
+		Role: [
+			['Class', 'gentleman\'s daughter', '“He is a gentleman; <mark>I am a gentleman\'s daughter</mark>; so far we are equal.”', 'Chapter 56 · 85%', []],
+		],
+	};
+	const FLAG = { temporary: `<span class="tag tag--temporary">${ico('clock')}This scene only</span>`, inferred: `<span class="tag tag--inferred">${ico('sparkle')}Inferred</span>` };
+
+	const backSign = (to, label) => `<li><a class="sign sign--back" href="#${to}">${ico('back')}${label}</a></li>`;
+	const SECTIONS = [['book', 'overview', 'lighthouse', 'Overview'], ['cast', 'cast', 'cast', 'Cast', 31], ['scenes', 'scenes', 'scenes', 'Scenes', 214], ['world', 'world', 'world', 'World'], ['comics', 'comics', 'comics', 'Comics', 3]];
+	const SECTION_OF = { book: 'overview', cast: 'cast', character: 'cast', scenes: 'scenes', world: 'world', comics: 'comics', 'new-comic': 'comics', comic: 'comics' };
+	const rail = (cur) => `<nav class="rail" aria-label="Book">
+		<a class="brand" href="#harbour">${HL.art.mark({})}highlight</a>
+		<ul class="signpost">${backSign('harbour', 'Shelf')}${SECTIONS.map(([r, s, i, l, n]) => `<li><a class="sign s-${s}" href="#${r}"${cur === s ? ' aria-current="page"' : ''}>${ico(i)}${l}${n ? `<span class="sign__count">${n}</span>` : ''}</a></li>`).join('')}</ul>
+	</nav>`;
+	const tabbar = (cur) => `<nav class="tabbar" aria-label="Book sections">${SECTIONS.map(([r, s, i, l]) => `<a href="#${r}" class="s-${s}"${cur === s ? ' aria-current="page"' : ''}>${ico(i)}<span>${l}</span></a>`).join('')}</nav>`;
+	const mobileBar = (back, title, action = '') => `<header class="topbar mobile-only"><a class="btn btn--ghost btn--icon" href="#${back}" aria-label="Back">${ico('back')}</a><span class="topbar__title">${title}</span><span style="margin-left:auto">${action}</span></header>`;
+	const bookShell = (route, back, title, body) => `<div class="app">${rail(SECTION_OF[route])}<div>${mobileBar(back, title)}<main class="main">${body}</main></div></div>${tabbar(SECTION_OF[route])}`;
+
+	/* ---------- Screens ---------- */
+	const bookCard = (b) => {
+		const [cls, label] = STATUS[b.status];
+		const working = b.part ? `<div class="meter" role="progressbar" aria-label="Reading progress" aria-valuenow="${b.part[0]}" aria-valuemin="0" aria-valuemax="${b.part[1]}"><span style="width:${b.part[0] / b.part[1] * 100}%"></span></div><span class="soft">Part ${b.part[0]} of ${b.part[1]} · scenes and places</span>` : '';
+		const body = b.error ? `<span class="error">${ico('alert')}${b.error}</span><span class="soft">Upload the book again to retry.</span>` : (b.stats ? `<span class="soft">${b.stats}</span>` : '');
+		return `<a class="card card--link book" href="${b.id === 1 ? '#book' : '#harbour'}">
+			<div class="book__cover" style="--paint:var(${b.paint})"><span class="climb__art">${HL.art.climb({ step: String(b.step), failed: String(b.status === 'FAILED') })}</span><b lang="${b.lang === 'Ukrainian' ? 'uk' : 'en'}">${b.title}</b><span>${b.author}</span></div>
+			<div class="book__body"><div class="row"><span class="tag ${cls}">${label}</span><span class="tag">${b.lang}</span><span class="tag">${ico('coin')}${b.cost}</span></div>${working}${body}</div>
+		</a>`;
+	};
+	const harbour = () => `
+		<header class="topbar"><a class="brand" href="#harbour">${HL.art.mark({})}highlight</a><a class="btn btn--primary" style="margin-left:auto" href="#upload">${ico('upload')}<span>Upload book</span></a></header>
+		<section class="harbour">
+			<div class="harbour__grid">
+				<div class="harbour__text"><h1 class="display">Which story tonight?</h1><p>4 books on your shelf. One is still being read, and the beam keeps turning until it's done.</p></div>
+				<div class="harbour__art">${HL.art.lighthouse({ label: 'Lighthouse with a sweeping beam' })}<div class="gulls">${HL.art.gulls()}</div></div>
+				<nav class="harbour__signs" aria-label="Main">
+					<ul class="signpost signpost--center">
+						<li><a class="sign s-overview" aria-current="page" href="#harbour" data-scroll="shelf">${ico('shelf')}Your shelf</a></li>
+						<li><a class="sign sign--back" href="#upload">${ico('bottle')}Upload a book</a></li>
+						<li><a class="sign" href="#comic">${ico('comics')}Latest comic</a></li>
+					</ul>
+				</nav>
+			</div>
+			<div data-art="waves"></div>
+		</section>
+		<main class="main" style="margin:0 auto" id="shelf">
+			<div class="section-head"><h2>Your shelf</h2><div class="field search" style="width:min(320px,100%)"><label class="vh" for="q">Search books</label>${ico('spyglass')}<input id="q" class="input" placeholder="Search books"></div></div>
+			<div class="grid" style="--min:250px">${BOOKS.map(bookCard).join('')}
+				<a class="card book--add" href="#upload">${HL.art.bottle()}<b style="font:20px var(--font-display)">Add a book</b><span class="soft small">EPUB, FB2 or TXT</span></a>
+			</div>
+			<p class="soft small" style="margin-top:32px">Sample content: public-domain novels. Portraits and panels are placeholders in the app's art style.</p>
+		</main>`;
+
+	const upload = () => `
+		<header class="topbar"><a class="btn btn--ghost btn--icon" href="#harbour" aria-label="Back to shelf">${ico('back')}</a><a class="brand" href="#harbour">${HL.art.mark({})}highlight</a></header>
+		<main class="main" style="margin:0 auto;max-width:720px">
+			<h1>Upload a book</h1>
+			<p class="soft">We read it twice, once for the people and once for the scenes, then draw portraits of the main characters.</p>
+			<label class="dropzone" id="drop"><input type="file" class="vh" accept=".epub,.fb2,.txt"><span>${HL.art.bottle()}</span><strong>Drop a book into the bottle</strong><span class="soft">EPUB, FB2 or UTF-8 TXT, up to 50 MB</span><span class="btn btn--primary btn--sm">Choose file</span></label>
+			<div class="note" style="margin-top:20px">${ico('scenes')}<div><b>pride-and-prejudice.epub</b><p>0.8 MB · EPUB · ready to upload</p></div><button class="btn btn--primary" style="margin-left:auto">Upload book</button></div>
+			<h2 style="margin-top:40px">What happens next</h2>
+			<div class="card card--flat climb">
+				<div class="climb__art">${HL.art.climb({ step: '1' })}</div>
+				<ol><li data-state="done">Book received · instantly</li><li data-state="now">Meeting the characters · 1–2 min</li><li>Mapping scenes and places · 1–3 min</li><li>Drawing portraits · the book opens now</li><li>Lamp lit</li></ol>
+			</div>
+			<p class="soft small" style="margin-top:14px">A typical novel costs about $0.10–0.20 to read and $0.30–0.60 for 8 portraits. Comics are about $0.40–3 each.</p>
+		</main>`;
+
+	const book = () => bookShell('book', 'harbour', 'Pride and Prejudice', `
+		<div class="book-head">
+			<div><h1>Pride and Prejudice</h1><div class="row"><span class="soft">Jane Austen</span><span class="tag tag--ok">${ico('check')}Lamp lit</span><span class="tag">English</span><span class="tag">${ico('coin')}$0.71 · images $5.10</span></div></div>
+			<button class="btn btn--ghost btn--icon" aria-label="Book menu">${ico('more')}</button>
+		</div>
+		<section class="card card--lit composer">
+			<div><h2 style="margin:0">What moment should we draw?</h2><p class="soft" style="margin:4px 0 0">Describe it in your words. We find the scene and turn it into a short comic.</p></div>
+			<div class="field"><label class="vh" for="p1">Moment</label><textarea class="input" id="p1" maxlength="500" placeholder="First meeting of Elizabeth and Darcy"></textarea></div>
+			<div class="examples"><button>First meeting of Elizabeth and Darcy</button><button>Darcy's proposal at Hunsford</button><button>Elizabeth reads Darcy's letter</button></div>
+			<div class="row"><a class="btn btn--lamp" href="#new-comic">${ico('sparkle')}Find the scene</a><a href="#scenes">or pick from 214 scenes</a></div>
+		</section>
+		<section style="margin-top:var(--s6)">
+			<div class="section-head"><h2>Cast</h2><a href="#cast">All 31</a></div>
+			<div class="cast-row">${CAST.map(([w, n]) => `<a class="cast-chip" href="#character">${port(w, false, 64)}${n.replace(/ Bennet$/, '').replace(/^Mrs$/, 'Mrs Bennet').replace(/^Mr /, '')}</a>`).join('')}</div>
+		</section>
+		<div class="two">
+			<section class="card"><div class="card__kicker">${ico('world')}World</div><h3>Regency England, about 1811–1813</h3>
+				<p class="soft" style="font-size:15px">Country houses and market towns in Hertfordshire and Derbyshire; empire-waist gowns, tailcoats, candlelit assembly rooms.</p>
+				<div class="row"><span class="tag tag--ok">${ico('check')}Period cited</span><span class="tag">Realistic</span><span class="tag">12 places</span></div></section>
+			<section class="card"><div class="card__kicker">${ico('comics')}Latest comics</div>
+				<a class="mini-comic" href="#comic"><div class="panel">${HL.art.panel({ kind: 'establishing' })}</div><div><b>The Meryton assembly</b><span class="soft small">5 panels · $1.42</span></div></a>
+				<a class="mini-comic" href="#comics"><div class="beam-wait" style="aspect-ratio:16/9">…</div><div><b>Elizabeth at Netherfield</b><span class="tag tag--info">Drawing 3 of 6</span></div></a></section>
+		</div>`);
+
+	const cast = () => bookShell('cast', 'book', 'Cast', `
+		<div class="section-head"><div><h1>Cast</h1><p class="soft" style="margin:0">31 people, ordered by how often they appear.</p></div><div class="field search" style="width:min(280px,100%)"><label class="vh" for="cq">Search cast</label>${ico('spyglass')}<input id="cq" class="input" placeholder="Name or alias"></div></div>
+		<div class="grid" style="--min:160px;gap:28px 20px">${CAST.map(([w, n, sc, v]) => `<a href="#character" style="text-decoration:none;color:inherit"><figure class="postcard">${pic(w)}<figcaption>${n}<small>${sc} scenes · ${v}</small></figcaption></figure></a>`).join('')}
+			<div class="postcard" style="rotate:1deg"><div class="beam-wait" style="aspect-ratio:3/4">Portrait on request</div><figcaption style="display:grid;gap:2px;margin-top:8px;text-align:center;font:19px var(--font-display)">Charlotte Lucas<small style="font:600 13px var(--font-ui);color:var(--ink-soft)">29 scenes</small></figcaption></div>
+		</div>`);
+
+	const character = () => bookShell('character', 'cast', 'Elizabeth Bennet', `
+		<div class="split">
+			<div class="char-hero">
+				<figure class="postcard">${pic('elizabeth')}<figcaption>Elizabeth Bennet<small>Base portrait · version 2 of 2</small></figcaption></figure>
+				<div class="versions" role="group" aria-label="Versions"><button aria-pressed="false" aria-label="Version 1">${pic('elizabeth')}</button><button aria-pressed="true" aria-label="Version 2">${pic('elizabeth')}</button></div>
+				<div class="card card--flat">
+					<span class="label">Point in the story</span>
+					<div class="storyline">
+						<span class="storyline__mark" style="left:3%">Base</span><span class="storyline__mark" style="left:23%">Ball</span><span class="storyline__mark" style="left:60%">Pemberley</span>
+						<label class="vh" for="sl">Point in the story</label><input id="sl" type="range" min="0" max="100" value="3" style="--p:3%">
+						<div class="storyline__ends"><span>Chapter 1</span><span>Chapter 61</span></div>
+					</div>
+					<p class="hint" style="margin:8px 0 0">Shows her as she looks at this point. A new look is drawn from the base portrait, so her face stays the same.</p>
+				</div>
+				<div class="field"><label class="label" for="edit">Change the look</label><input class="input" id="edit" maxlength="500" placeholder="Give her a straw bonnet"><div class="field__foot"><span class="hint">Edits this portrait into version 3.</span><button class="btn btn--sm">${ico('brush')}Draw version 3</button></div></div>
+			</div>
+			<div>
+				<h1 style="margin-bottom:6px">Elizabeth Bennet</h1>
+				<div class="row" style="gap:6px"><span class="tag">Lizzy</span><span class="tag">Eliza</span><span class="tag">Miss Elizabeth</span><span class="tag">Miss Eliza Bennet</span></div>
+				<div class="facts"><span><b>Female</b></span><span>In <b>168</b> scenes</span><span>Speaks in <b>121</b></span></div>
+				<div class="evidence">${Object.entries(OBS).map(([kind, rows]) => `<section><h2>${ico({ Appearance: 'face', Clothing: 'hanger', Role: 'hat' }[kind])}${kind}</h2>${rows.map(([cat, val, q, where, flags]) => `
+					<div class="obs"><div class="obs__head"><span class="obs__cat">${cat}</span><b>${val}</b>${flags.map((f) => FLAG[f]).join('')}</div>
+					<blockquote class="quote">${q}<cite><span>${where}</span></cite></blockquote></div>`).join('')}</section>`).join('')}
+				</div>
+			</div>
+		</div>`);
+
+	const sceneRow = (s) => `<article class="card card--flat scene">
+		<div class="scene__pos">Ch. ${s.ch}<small>${s.pct}% in</small></div>
+		<div><p>${s.sum}</p><div class="row" style="gap:6px"><span class="tag">${ico('place')}${s.place}</span><span class="tag">${ico(TIME[s.time][0])}${TIME[s.time][1]}</span>${s.shift ? `<span class="tag tag--inferred">${ico('clock')}${s.shift}</span>` : ''}${s.comic ? `<span class="tag tag--ok">${ico('comics')}Comic ready</span>` : ''}</div>
+			<div class="row" style="margin-top:10px">${s.cast.map(([w, sp]) => port(w, sp)).join('')}</div></div>
+		<a class="btn btn--sm" href="${s.comic ? '#comic' : '#new-comic'}">${s.comic ? 'Open comic' : 'Make comic'}</a>
+	</article>`;
+	const scenes = () => bookShell('scenes', 'book', 'Scenes', `
+		<div class="section-head"><div><h1>Scenes</h1><p class="soft" style="margin:0">214 scenes in reading order. A bubble on a portrait means they speak.</p></div></div>
+		<div class="filters"><div class="field search"><label class="vh" for="sq">Search scenes</label>${ico('spyglass')}<input id="sq" class="input" placeholder="Search people, places, moments"></div><label class="switch"><input type="checkbox" checked> Only with dialog</label></div>
+		<div class="scene-list">${SCENES.map(sceneRow).join('')}</div>`);
+
+	const PLACES = [['Longbourn', 'A modest country house: plain drawing room, worn carpets, a garden with a gravel walk.', 41], ['Netherfield Park', 'A large, newly let house with a ballroom, library and an elegant drawing room.', 27], ['Meryton', 'Market town: assembly rooms above the inn, shops, the regiment\'s red coats in the street.', 12], ['Pemberley', 'A great stone house on rising ground beside a stream, woods behind, a long picture gallery.', 9]];
+	const world = () => bookShell('world', 'book', 'World', `
+		<h1>World</h1>
+		<section class="card" style="margin-bottom:var(--s6)"><div class="card__kicker">${ico('world')}Setting · used in every image prompt</div>
+			<h3>Regency England, about 1811–1813</h3>
+			<blockquote class="quote">Realistic Regency England: country houses and market towns, empire-waist muslin gowns, tailcoats and cravats, candlelight, warm muted colours.<cite><span>Prompt line</span></cite></blockquote>
+			<div class="row" style="margin-top:12px"><span class="tag tag--ok">${ico('check')}Period cited</span><span class="tag">Realistic</span><span class="tag">Hertfordshire, Derbyshire</span><span class="tag">Calm, ironic</span></div>
+		</section>
+		<h2>Places</h2>
+		<div class="grid" style="--min:240px">${PLACES.map(([n, d, c]) => `<article class="card card--flat place"><div class="card__kicker">${ico('place')}${c} scenes</div><h3>${n}</h3><p>${d}</p></article>`).join('')}</div>`);
+
+	const comics = () => bookShell('comics', 'book', 'Comics', `
+		<div class="section-head"><div><h1>Comics</h1><p class="soft" style="margin:0">Newest first.</p></div><a class="btn btn--lamp" href="#new-comic">${ico('sparkle')}Make comic</a></div>
+		<div class="grid" style="--min:260px">
+			<a class="card card--link" href="#comic" style="padding:14px"><div class="panel">${HL.art.panel({ kind: 'establishing' })}</div><h3 style="margin:12px 0 6px">The Meryton assembly</h3><div class="row" style="gap:6px"><span class="tag tag--ok">Ready</span><span class="tag">5 panels</span><span class="tag">${ico('coin')}$1.42</span></div></a>
+			<a class="card card--link" href="#comic" style="padding:14px"><div class="beam-wait" style="aspect-ratio:16/9">Drawing panel 3 of 6</div><h3 style="margin:12px 0 6px">Elizabeth at Netherfield</h3><div class="row" style="gap:6px"><span class="tag tag--info">Drawing panels</span><span class="tag">${ico('coin')}$0.61 so far</span></div></a>
+			<a class="card card--link" href="#comic" style="padding:14px"><div class="beam-wait" style="aspect-ratio:16/9;animation:none">${HL.art.lighthouse({ state: 'failed' })}</div><h3 style="margin:12px 0 6px">The proposal at Hunsford</h3><div class="row" style="gap:6px"><span class="tag tag--bad">Couldn't draw this</span><span class="soft small">Script was refused.</span></div></a>
+		</div>`);
+
+	const newComic = () => bookShell('new-comic', 'comics', 'New comic', `
+		<h1>New comic</h1>
+		<div class="split">
+			<section class="composer">
+				<div class="field"><label class="label" for="p2">What moment should we draw?</label><textarea class="input" id="p2" maxlength="500">First meeting of Elizabeth and Darcy</textarea><div class="field__foot"><span class="hint">Name people, a place or a moment.</span><span class="counter">37 / 500</span></div></div>
+				<div class="field"><span class="label">Panels</span><div class="row"><label class="switch"><input type="checkbox" id="auto" checked> Let the script choose</label><div class="stepper"><button aria-label="Fewer panels" disabled>−</button><output>6</output><button aria-label="More panels" disabled>+</button></div></div></div>
+				<details class="adv"><summary>Advanced</summary><div class="field"><span class="label">Image model</span><div class="seg" role="group" aria-label="Image model"><button aria-pressed="false">Flash<small>≈ $0.4–1</small></button><button aria-pressed="true">Pro<small>≈ $1.3–3</small></button></div></div></details>
+				<button class="btn">${ico('spyglass')}Find the scene again</button>
+			</section>
+			<section class="picks" aria-live="polite">
+				<article class="card card--lit">
+					<div class="card__kicker">${ico('sparkle')}We picked · Chapter 3 · 3% in</div>
+					<h3>The Meryton assembly</h3>
+					<p style="margin:0">${SCENES[1].sum}</p>
+					<p class="why">The first scene where both are present, and Darcy speaks about her.</p>
+					<div class="row" style="margin-bottom:14px">${SCENES[1].cast.map(([w, s]) => port(w, s)).join('')}</div>
+					<a class="btn btn--lamp btn--block" href="#comic">${ico('sparkle')}Make comic from this scene</a>
+				</article>
+				<h3 style="margin:8px 0 0">Not this one?</h3>
+				${[[SCENES[2], 'Their first conversation with each other.'], [SCENES[4], 'First time they talk at length.']].map(([s, why]) => `
+				<article class="card card--flat alt"><div><div class="card__kicker">Chapter ${s.ch} · ${s.pct}% in</div><p style="margin:0 0 4px">${s.sum}</p><span class="soft small">${why}</span></div><button class="btn btn--sm">Use this</button></article>`).join('')}
+			</section>
+		</div>`);
+
+	const PANELS = [
+		{ cls: 'is-wide', kind: 'establishing', caption: 'The assembly at Meryton', lines: [], quote: '“Mr. Bingley had soon made himself acquainted with all the principal people in the room…”', where: 'Chapter 3', v: 'v1', score: 88 },
+		{ cls: 'is-landscape', kind: 'medium', bubble: ['Come, Darcy, I must have you dance.', 'left:4%;top:5%;--tail:24%', ''], lines: [['bingley', 'Bingley', 'Come, Darcy, I must have you dance.']], quote: '“Come, Darcy,” said he, “I must have you dance.”', where: 'Chapter 3', v: 'v2', score: 91 },
+		{ cls: 'is-portrait', kind: 'close', bubble: ['She is tolerable; but not handsome enough to tempt me.', 'left:5%;top:3%;max-width:86%;--tail:58%', 'bubble--right'], lines: [['darcy', 'Darcy', 'She is tolerable; but not handsome enough to tempt me.']], quote: '“She is tolerable; but not handsome enough to tempt me…”', where: 'Chapter 3', v: 'v1', score: 84 },
+		{ cls: '', kind: 'reaction', caption: 'Elizabeth remained with no very cordial feelings towards him.', lines: [], quote: '“Elizabeth remained with no very cordial feelings towards him.”', where: 'Chapter 3', v: 'v1', score: 79 },
+	];
+	const comic = () => bookShell('comic', 'comics', 'The Meryton assembly', `
+		<div class="comic-head">
+			<div class="row between"><h1 style="margin:0">The Meryton assembly</h1><div class="row"><a class="btn btn--sm" href="#comic">${ico('refresh')}Redraw</a><button class="btn btn--sm btn--danger">${ico('trash')}<span>Delete</span></button></div></div>
+			<div class="row" style="gap:6px"><span class="tag tag--ok">${ico('check')}Ready</span><span class="tag">5 panels</span><span class="tag">Pro</span><span class="tag">${ico('coin')}$1.42</span><a href="#scenes" class="small">Chapter 3 · open scene</a></div>
+		</div>
+		<div class="comic">${PANELS.map((p, i) => `
+			<figure class="${p.cls}" style="margin:0">
+				<div class="panel">${HL.art.panel({ kind: p.kind })}${p.caption ? `<span class="caption-box">${p.caption}</span>` : ''}${p.bubble ? `<span class="bubble ${p.bubble[2]}" style="${p.bubble[1]}">${p.bubble[0]}</span>` : ''}</div>
+				<figcaption class="panel-meta">
+					${p.lines.map(([w, n, t]) => `<div class="line">${port(w, false, 30)}<span><b>${n}</b> <q>${t}</q></span></div>`).join('')}
+					<details><summary>${ico('quote')}&nbsp;From the book</summary><blockquote class="quote">${p.quote}<cite><span>${p.where}</span></cite></blockquote></details>
+					<div class="panel-actions"><span class="tag">${ico('layers')}${p.v}</span><span class="tag ${p.score >= 80 ? 'tag--ok' : 'tag--warn'}">Review ${p.score}</span><button class="btn btn--ghost btn--sm" style="margin-left:auto">${ico('brush')}Draw again</button></div>
+				</figcaption>
+			</figure>`).join('')}
+			<figure style="margin:0"><div class="beam-wait" style="aspect-ratio:4/3">Drawing again<br>attempt 2 of 3</div><figcaption class="panel-meta"><div class="panel-actions"><span class="tag tag--info">Panel 5 · v2</span></div></figcaption></figure>
+		</div>`);
+
+	const ROUTES = { harbour, upload, book, cast, character, scenes, world, comics, 'new-comic': newComic, comic };
+	const root = document.getElementById('root');
+	const show = () => {
+		const r = location.hash.slice(1);
+		root.innerHTML = (ROUTES[r] || harbour)();
+		HL.render(root);
+		window.scrollTo(0, 0);
+	};
+	window.addEventListener('hashchange', show);
+	show();
+
+	root.addEventListener('click', (e) => {
+		const s = e.target.closest('[data-scroll]');
+		if (s) { e.preventDefault(); document.getElementById(s.dataset.scroll)?.scrollIntoView({ behavior: 'smooth' }); }
+		const seg = e.target.closest('.seg button, .versions button');
+		if (seg) for (const x of seg.parentElement.children) x.setAttribute('aria-pressed', String(x === seg));
+		const ex = e.target.closest('.examples button');
+		if (ex) { const t = document.getElementById('p1'); t.value = ex.textContent; t.focus(); }
+	});
+	root.addEventListener('input', (e) => {
+		if (e.target.id === 'sl') e.target.style.setProperty('--p', e.target.value + '%');
+		if (e.target.id === 'auto') for (const b of root.querySelectorAll('.stepper button')) b.disabled = e.target.checked;
+	});
+}
+</script>
+<style>
+.mobile-only { display: none; }
+@media (max-width: 899px) { .mobile-only { display: flex; } }
+</style>
+</body>
+</html>

@@ -1,0 +1,119 @@
+/*
+ * highlight — design tokens
+ * Light theme: "Harbour by day" (paper and ink). Dark theme: "Night watch" (night sea, lamp burning).
+ * Every colour is a light-dark() pair, so the theme follows the OS, or <html data-theme="light|dark">.
+ * Fonts cover Latin and Cyrillic, because books may be in Ukrainian.
+ */
+@import url("https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;1,7..72,400&family=Nunito:wght@400;600;700;800&family=Pangolin&display=swap");
+
+:root {
+	color-scheme: light dark;
+
+	/* Surfaces */
+	--paper: light-dark(#FAF4E8, #16202C);         /* page background */
+	--paper-sunk: light-dark(#F2E8D5, #111924);    /* wells, quote slips, inputs at rest */
+	--card: light-dark(#FFFBF3, #212C3C);          /* cards, sheets, bars */
+	--ink: light-dark(#33291F, #F3EAD8);           /* text, outlines, illustration lines */
+	--ink-soft: light-dark(#6B5D4F, #B9AF9F);      /* secondary text (5.8:1 / 7.5:1) */
+	--ink-faint: light-dark(#B3A592, #5A6475);     /* decoration only, never text */
+	--shadow: light-dark(rgb(51 41 31 / .16), rgb(0 0 0 / .45));
+
+	/* Brand: the lighthouse */
+	--rust: light-dark(#C2502F, #E0714F);          /* lighthouse red: illustration, accents */
+	--rust-strong: light-dark(#B5472A, #E87A57);   /* primary button background */
+	--on-rust: light-dark(#FFFBF3, #16202C);
+	--tower: light-dark(#FFF8EA, #E9DFCB);         /* white bands of the tower */
+	--lamp: light-dark(#F4C04E, #FFD36B);          /* the light: the ONE highlighted thing */
+	--lamp-glow: light-dark(#FCE7A8, rgb(255 211 107 / .26)); /* highlighter, beam, focus halo */
+	--lamp-core: light-dark(#FFF6D6, #FFF3C4);
+	--glass-off: light-dark(#C9D3D3, #3A4656);     /* unlit lantern */
+	--sea: light-dark(#3F7A7C, #7DB7B3);
+	--sea-soft: light-dark(#D6E7E2, #1E3640);
+	--rock: light-dark(#9A958F, #5B6372);
+	--rock-dark: light-dark(#7C7771, #48505E);
+	--brass: light-dark(#D9B26A, #B8924F);         /* porthole rings */
+	--wood: light-dark(#DDBB92, #8C6A4C);          /* unpainted signs */
+	--wood-dark: light-dark(#A8774E, #5E4430);     /* sign posts */
+
+	/* Section paints: each signpost sign is painted in its section's colour. Text on paint is always --on-paint. */
+	--paint-overview: light-dark(#E07A5A, #E0714F);
+	--paint-cast: light-dark(#D3A7BA, #C597AC);
+	--paint-scenes: light-dark(#EBC062, #E2B04A);
+	--paint-world: light-dark(#A9C29B, #93B286);
+	--paint-comics: light-dark(#8FBFBA, #7DB7B3);
+	--on-paint: #33291F;
+
+	/* Status */
+	--ok: light-dark(#4E6B44, #A9C79B);
+	--ok-soft: light-dark(#E3EBD9, #22342A);
+	--warn: light-dark(#8A6412, #F0C76A);
+	--warn-soft: light-dark(#F8E9C4, #3A321F);
+	--bad: light-dark(#B23A2A, #F08A74);
+	--bad-soft: light-dark(#F6DCD3, #3E2626);
+	--info: light-dark(#2F6668, #8CC4C0);
+	--info-soft: var(--sea-soft);
+
+	/* Comic lettering is printed matter: same in both themes */
+	--bubble: #FFFDF8;
+	--bubble-ink: #2A221A;
+	--caption: #FCE7A8;
+
+	/* Type */
+	--font-display: "Pangolin", "Comic Neue", "Segoe Print", ui-rounded, system-ui, sans-serif;
+	--font-ui: "Nunito", ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif;
+	--font-book: "Literata", Georgia, "Times New Roman", serif;
+	--font-letter: "Pangolin", "Comic Neue", ui-rounded, sans-serif;
+	--fs-display: clamp(34px, 5vw, 52px);
+	--fs-h1: clamp(28px, 3.4vw, 36px);
+	--fs-h2: 24px;
+	--fs-h3: 19px;
+	--fs-body: 16px;
+	--fs-small: 14px;
+	--fs-micro: 13px;  /* floor: nothing smaller */
+	--lh-tight: 1.1;
+	--lh-body: 1.55;
+
+	/* Space (4 pt grid) */
+	--s1: 4px;
+	--s2: 8px;
+	--s3: 12px;
+	--s4: 16px;
+	--s5: 24px;
+	--s6: 32px;
+	--s7: 48px;
+	--s8: 64px;
+
+	/* Shape: hand-cut radii, never perfectly even */
+	--r-sm: 8px 10px 9px 11px / 10px 8px 11px 9px;
+	--r-md: 14px 18px 15px 17px / 17px 14px 18px 15px;
+	--r-lg: 22px 28px 24px 26px / 26px 22px 28px 24px;
+	--r-pill: 999px;
+	--stroke: 2px;
+	--stroke-bold: 3px;
+
+	/* Elevation: flat paper, hard offset shadows, no blur */
+	--lift-1: 0 2px 0 var(--shadow);
+	--lift-2: 2px 4px 0 var(--shadow);
+	--lift-3: 4px 8px 0 var(--shadow);
+
+	/* Motion */
+	--ease-out: cubic-bezier(.2, .8, .2, 1);
+	--ease-bob: cubic-bezier(.34, 1.56, .64, 1);
+	--t-fast: 120ms;
+	--t-med: 220ms;
+	--t-slow: 420ms;
+	--t-beam: 7s;
+
+	/* Layout */
+	--content-max: 1120px;
+	--rail: 248px;
+	--tap: 44px;
+
+	/* Paper grain (tiled noise, ~4 % ink) */
+	--grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .2 0 0 0 0 .16 0 0 0 0 .12 .16 0 0 0 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+.theme-light { color-scheme: light; }
+.theme-dark { color-scheme: dark; }

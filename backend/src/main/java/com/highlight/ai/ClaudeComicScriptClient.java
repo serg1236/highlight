@@ -29,9 +29,16 @@ public class ClaudeComicScriptClient implements ComicScriptClient {
 			one panel per key moment.
 			- When the request names a part of the scene, adapt only that part. Never adapt the context text.
 			- Keep the key dialog lines, so the panels still read as a conversation in the scene's order. Drop lines \
-			that are not needed. Never reword, translate, summarize or invent a line: each quote is copied character \
-			for character from the scene text in the book's language, without the narration around it such as "he \
-			said". To shorten a long speech, quote only its most important whole sentence.
+			that are not needed. To shorten a long speech, quote only its most important whole sentence.
+			- quote holds only the words the character says aloud, taken from the scene text in the book's language. \
+			Never reword, translate, summarize or invent the spoken words.
+			- Leave out all narration: speech tags such as "he said" or "Scrooge demanded", and actions or \
+			descriptions, whether they come before, between or after the spoken words. Leave out the quotation marks \
+			that open and close the speech.
+			- When narration interrupts one speech, join its spoken parts into one line and keep their punctuation: \
+			from "The hour itself," said Scrooge triumphantly, "and nothing else!" the quote is: The hour itself, and \
+			nothing else! Never split one speech into two lines.
+			- Keep quotation marks that belong to the speech itself, such as a character quoting someone else.
 			- At most 2 dialog lines per panel. speaker is the cast name of who says the line; when the text does not \
 			say, infer it from the turn order.
 			- Vary the camera: open with an ESTABLISHING or WIDE shot, use CLOSE_UP for emotional beats and \

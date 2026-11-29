@@ -78,8 +78,9 @@ public record ComicScript(
 	public record Line(
 			@JsonPropertyDescription("Name of the character who says the line, as the cast gives it")
 			String speaker,
-			@JsonPropertyDescription("The spoken words copied character for character from the scene text, in the "
-									 + "book's language, without the narration around them")
+			@JsonPropertyDescription("Only the words the character says, from the scene text in the book's language: "
+									 + "narration such as 'he said' removed, and the parts of one interrupted speech "
+									 + "joined")
 			String quote) {
 	}
 }

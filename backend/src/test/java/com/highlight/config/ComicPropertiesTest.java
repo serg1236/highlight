@@ -30,7 +30,7 @@ class ComicPropertiesTest {
 		assertEquals(0, new BigDecimal("30.00").compareTo(image.find("gemini-3.1-flash-image").orElseThrow()
 				.pricing().output()));
 		var review = actual.review();
-		assertEquals(new ComicProperties.Review(true, "claude-sonnet-5-5", "low", actual.scriptPricing(), 3, 80,
+		assertEquals(new ComicProperties.Review(true, "claude-sonnet-5-5", "medium", actual.scriptPricing(), 3, 80,
 				review.maxImageCostPerComic()), review);
 		assertEquals(0, new BigDecimal("1.50").compareTo(review.maxImageCostPerComic()));
 	}

@@ -29,10 +29,11 @@ Prompts are built only from English descriptions and the setting, never from nam
 image uses the art style stored in the `image_style` table.
 
 **Comics** turn one scene into 2–10 panels. A comic is requested by scene id, or by a prompt such as "first meeting of
-Elizabeth and Darcy", which Haiku maps to a scene. Claude Sonnet 5.5 then writes the panel script, keeping only verbatim
-dialog lines. Gemini draws an empty background of the location (no people) and then every panel, using the background
-and the portraits of the visible characters at the scene's offset as reference images. Panels contain no text: each
-panel stores its dialog lines and speakers, so the frontend draws the speech bubbles.
+Elizabeth and Darcy", which Haiku maps to a scene. Claude Sonnet 5.5 then writes the panel script, keeping only the
+spoken words of dialog lines, without narration such as "he said". Gemini draws an empty background of the location
+(no people) and then every panel, using the background and the portraits of the visible characters at the scene's
+offset as reference images. Panels contain no text: each panel stores its dialog lines and speakers, so the frontend
+draws the speech bubbles.
 
 For AI/agent conventions (rules, skills), see [`CLAUDE.md`](../CLAUDE.md).
 
@@ -72,7 +73,7 @@ For AI/agent conventions (rules, skills), see [`CLAUDE.md`](../CLAUDE.md).
     - `GET /api/books/{id}/comics` lists the book's comics, newest first, without panels.
     - `GET /api/comics/{id}` returns the comic with its `roomLayout` and its panels in reading order: shot, aspect,
       composition, `cameraFacing`, visible
-      characters (label A/B/C, name, `characterId`, `portraitId`, pose), dialog lines (speaker, verbatim text, book
+      characters (label A/B/C, name, `characterId`, `portraitId`, pose), dialog lines (speaker, spoken text, book
       offsets), source quote and every image version. Show the highest READY version of each panel. A READY image has
       a `bubbleArea` (`x`, `y`, `width`, `height` as 0–1 fractions from the top-left) marking its largest low-detail
       area for speech bubbles, or null when it has none, plus `reviewScore` (0–100, null when not reviewed) and
@@ -213,7 +214,10 @@ For AI/agent conventions (rules, skills), see [`CLAUDE.md`](../CLAUDE.md).
        or alias. A name that matches nothing stays on the panel without a reference image and is logged. Dialog lines
        and source quotes are located in the scene text: an exact or tolerant match takes the wording from the book; an
        approximate match keeps the model's quote with the passage's offsets; a quote that is not found keeps no
-       offsets. Names left in the English fields are replaced with "someone" before they reach the image model.
+       offsets. A dialog line holds only the spoken words: the script model leaves out narration such as "said Scrooge"
+       and joins the parts of a speech it interrupts, so such a line is usually matched approximately and its offsets
+       cover its longest matching part. Names left in the English fields are replaced with "someone" before they
+       reach the image model.
     4. Portraits of the matched characters at the scene's start are requested at once through
        `PortraitService.ensurePortrait`, which reuses a READY or running portrait, or queues one (waiting for a base
        that is still being drawn). A character whose portrait fails is drawn without a reference image, from a

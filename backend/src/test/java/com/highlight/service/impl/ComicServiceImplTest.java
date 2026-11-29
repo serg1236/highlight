@@ -54,8 +54,8 @@ class ComicServiceImplTest {
 
 	private static final int SCENE_END = 1100;
 
-	private static final String SCENE_TEXT = "He looked at her. \"She is tolerable,\" said Mr. Darcy. \"Not handsome "
-											 + "enough to tempt me.\" Elizabeth laughed.";
+	private static final String SCENE_TEXT = "He looked at her. \"She is tolerable,\" said Mr. Darcy. \"Not handsome,\" "
+											 + "he added, \"enough to tempt me.\" Elizabeth laughed.";
 
 	private static final String STYLE = "inked";
 
@@ -381,7 +381,7 @@ class ComicServiceImplTest {
 
 		// then
 		var tolerable = SCENE_START + SCENE_TEXT.indexOf("She is tolerable");
-		var tempt = SCENE_TEXT.indexOf("Not handsome");
+		var tempt = SCENE_TEXT.indexOf("enough to tempt me");
 		var expected = ComicDto.builder().id(COMIC_ID).bookId(BOOK_ID).sceneId(SCENE_ID).status(ComicStatus.READY)
 				.scriptModel(SCRIPT_MODEL).imageModel(MODEL).backgroundDescription("an empty ballroom")
 				.backgroundStatus(ImageStatus.READY).backgroundUrl("/api/comics/100/background")
@@ -407,9 +407,9 @@ class ComicServiceImplTest {
 												.build()))
 								.lines(List.of(
 										ComicPanelLineDto.builder().lineIndex(0).speakerCharacterId(5L)
-												.speakerName("Mr. Darcy").text("Not handsome enough to tempt him")
+												.speakerName("Mr. Darcy").text("Not handsome enough to tempt me")
 												.startOffset(SCENE_START + tempt)
-												.endOffset(SCENE_START + SCENE_TEXT.indexOf("tempt") + 5).build(),
+												.endOffset(SCENE_START + tempt + 18).build(),
 										ComicPanelLineDto.builder().lineIndex(1).speakerName("Nobody")
 												.text("Completely invented words here").build()))
 								.images(List.of(readyImage(501L, 201L)))
@@ -1376,7 +1376,7 @@ class ComicServiceImplTest {
 						List.of(new ComicScript.Figure("Elizabeth", "laughs", "ignored for known characters"),
 								new ComicScript.Figure("Stranger", "watches", " young man in a red coat ")),
 						"[A] laughs while [B] watches", "two footmen",
-						List.of(new ComicScript.Line("Mr. Darcy", "Not handsome enough to tempt him"),
+						List.of(new ComicScript.Line("Mr. Darcy", "Not handsome enough to tempt me"),
 								new ComicScript.Line("Nobody", "Completely invented words here"),
 								new ComicScript.Line("Darcy", " ")),
 						"", null)));

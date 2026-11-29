@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>highlight styleguide</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+/*
+ VOICE: warm and quiet, like a lighthouse keeper's notebook; plain words on every control.
+ IDEA: a keeper's logbook: cream paper, ink outlines, real harbour objects as controls.
+ PICTURE: the lighthouse in the middle of the opening spread, its beam sweeping across both meanings of the name.
+ COLOUR and TYPE: paper + ink, lighthouse red, one lamp yellow for "highlighted"; Pangolin, Nunito, Literata.
+ LAYOUT: one centred spread, then numbered-free sections in a 1120px column, swatches and specimens in grids.
+*/
+.sg-nav { position: sticky; top: 0; z-index: 15; display: flex; gap: 6px; overflow-x: auto; padding: 10px max(4vw, 16px); background: color-mix(in srgb, var(--paper) 94%, transparent); backdrop-filter: blur(6px); border-bottom: var(--stroke) solid var(--ink); }
+.sg-nav a { flex: none; padding: 6px 12px; border-radius: var(--r-pill); font: 700 14px/1.2 var(--font-ui); text-decoration: none; white-space: nowrap; }
+.sg-nav a:hover { background: var(--paper-sunk); }
+.sg-nav .brand { font-size: 22px; padding-right: 10px; }
+.sg-nav .brand svg { width: 28px; height: 28px; }
+@media (max-width: 899px) { .sg-nav { position: static; } }
+.band { padding: clamp(40px, 6vw, 80px) max(5vw, 16px); }
+.wrap { max-width: var(--content-max); margin: 0 auto; }
+.band + .band { border-top: var(--stroke) dashed var(--ink-faint); }
+.band > .wrap > h2 { font-size: clamp(28px, 3.6vw, 40px); }
+.lede { font-size: 18px; color: var(--ink-soft); max-width: 62ch; }
+
+/* Opening spread */
+.hero { position: relative; overflow: hidden; padding-bottom: 0; background: linear-gradient(180deg, transparent 70%, var(--sea-soft) 70%); }
+.hero__grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 300px) minmax(0, 1fr); gap: clamp(16px, 3vw, 40px); align-items: center; }
+.hero__art { position: relative; z-index: 1; padding-top: 30px; }
+.hero__art .gulls { position: absolute; top: 0; right: -30%; width: 90px; }
+.hero h1 { font-size: clamp(56px, 9vw, 104px); line-height: .95; margin: 0 0 8px; text-align: center; grid-column: 1 / -1; }
+.meaning { position: relative; z-index: 2; padding: 18px 20px; border: var(--stroke) solid var(--ink); border-radius: var(--r-lg); background: var(--card); box-shadow: var(--lift-2); }
+.meaning b { display: block; font: 24px/1.15 var(--font-display); margin-bottom: 6px; }
+.meaning p { margin: 0; color: var(--ink-soft); }
+.hero [data-art="waves"] { margin-inline: calc(-1 * max(5vw, 16px)); }
+.hero .waves { display: block; width: 100%; height: 40px; margin-top: -26px; position: relative; z-index: 2; }
+@media (max-width: 760px) {
+	.hero__grid { grid-template-columns: minmax(0, 1fr); }
+	.hero__art { order: -1; width: min(240px, 70%); margin: 0 auto; }
+}
+
+/* Principles */
+.principles { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); margin: 0; padding: 0; list-style: none; }
+.principles li { padding: 18px; border: var(--stroke) solid var(--ink); border-radius: var(--r-md); background: var(--card); }
+.principles b { display: block; margin-bottom: 4px; font: 21px/1.15 var(--font-display); }
+.principles p { margin: 0; font-size: 15px; color: var(--ink-soft); }
+
+/* Logo */
+.logos { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+.logo-tile { display: grid; place-items: center; gap: 10px; min-height: 200px; padding: 20px; border: var(--stroke) solid var(--ink); border-radius: var(--r-md); background: var(--card); text-align: center; }
+.logo-tile .brand { font-size: 44px; }
+.logo-tile .brand svg { width: 56px; height: 56px; }
+.logo-tile.theme-dark { background: var(--paper); color: var(--ink); }
+.logo-tile > small { color: var(--ink-soft); }
+.clear { position: relative; padding: 18px; outline: 2px dashed var(--rust); outline-offset: -2px; }
+
+/* Colour */
+.swatches { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
+.sw { overflow: hidden; border: var(--stroke) solid var(--ink); border-radius: var(--r-md); background: var(--card); }
+.sw__chips { display: grid; grid-template-columns: 1fr 1fr; height: 76px; border-bottom: var(--stroke) solid var(--ink); }
+.sw__chips span { display: flex; align-items: flex-end; padding: 6px 8px; font: 700 12.5px/1 var(--font-ui); }
+.sw__chips span:first-child { color-scheme: light; background: var(--c); color: var(--t, #33291F); }
+.sw__chips span:last-child { color-scheme: dark; background: var(--c); color: var(--t, #F3EAD8); }
+.sw__body { padding: 10px 12px 12px; }
+.sw__body b { display: block; font: 18px/1.2 var(--font-display); }
+.sw__body code { font-size: 13px; color: var(--ink-soft); }
+.sw__body p { margin: 4px 0 0; font-size: 14px; color: var(--ink-soft); }
+.ratio { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); margin-top: 20px; }
+.ratio div { display: flex; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: var(--r-sm); font-weight: 700; font-size: 15px; border: 1.5px solid var(--ink); }
+
+/* Type */
+.specimen { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 8px 24px; padding: 18px 0; border-bottom: 1.5px dashed var(--ink-faint); align-items: baseline; }
+.specimen dt { font: 700 14px/1.4 var(--font-ui); color: var(--ink-soft); }
+.specimen dt code { display: block; font-weight: 600; font-size: 13px; }
+.specimen dd { margin: 0; }
+@media (max-width: 640px) { .specimen { grid-template-columns: minmax(0, 1fr); } }
+
+/* Shapes */
+.shapes { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); }
+.shape { display: grid; place-items: center; gap: 8px; height: 140px; border: var(--stroke) solid var(--ink); background: var(--card); font: 700 13px/1.3 var(--font-ui); text-align: center; }
+.shape code { color: var(--ink-soft); font-weight: 600; }
+
+/* Icons */
+.icons { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+.icons div { display: grid; justify-items: center; gap: 6px; padding: 14px 6px 10px; border: 1.5px solid var(--ink-faint); border-radius: var(--r-sm); background: var(--card); font: 600 12.5px/1 var(--font-ui); color: var(--ink-soft); }
+.icons .ico { width: 28px; height: 28px; color: var(--ink); }
+
+/* Illustrations */
+.arts { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
+.arts figure { margin: 0; padding: 18px 16px 14px; border: var(--stroke) solid var(--ink); border-radius: var(--r-md); background: var(--card); }
+.arts figure > div { height: 190px; display: grid; place-items: center; }
+.arts figure > div > svg { height: 190px; width: auto; }
+.arts figcaption { margin-top: 10px; font-size: 14px; color: var(--ink-soft); }
+.arts figcaption b { display: block; color: var(--ink); font: 18px/1.2 var(--font-display); }
+
+/* Demo surfaces */
+.demo { padding: 24px; border: var(--stroke) solid var(--ink); border-radius: var(--r-lg); background: var(--paper); }
+.demo + .demo { margin-top: 20px; }
+.demo-grid { display: grid; gap: 24px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); align-items: start; }
+.demo-title { margin: 28px 0 10px; font: 22px/1.2 var(--font-display); }
+.rule { margin: 6px 0 0; font-size: 14px; color: var(--ink-soft); }
+.nav-demo { display: grid; gap: 24px; grid-template-columns: 260px minmax(0, 1fr); align-items: start; }
+.nav-demo .rail { position: relative; height: auto; border: var(--stroke) solid var(--ink); border-radius: var(--r-md); }
+.phone { position: relative; width: 100%; max-width: 380px; height: 300px; overflow: hidden; border: var(--stroke-bold) solid var(--ink); border-radius: 30px; background: var(--paper); }
+.phone .tabbar { position: absolute; display: grid; }
+.phone .topbar { position: absolute; inset: 0 0 auto; min-height: 56px; padding: 10px 16px; }
+@media (max-width: 700px) { .nav-demo { grid-template-columns: minmax(0, 1fr); } }
+.night { color-scheme: dark; background: var(--grain), var(--paper); color: var(--ink); }
+
+/* Tables */
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th, td { padding: 10px 12px; text-align: left; vertical-align: top; border-bottom: 1.5px solid color-mix(in srgb, var(--ink) 18%, transparent); }
+th { font: 700 14px/1.3 var(--font-ui); color: var(--ink-soft); }
+td code { font-size: 13px; }
+.scroll { overflow-x: auto; }
+.do-dont { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
+.do-dont > div { padding: 18px; border: var(--stroke) solid var(--ink); border-radius: var(--r-md); background: var(--card); }
+.do-dont h3 { display: flex; gap: 8px; align-items: center; }
+.do-dont ul { margin: 0; padding-left: 20px; }
+.do-dont li + li { margin-top: 6px; }
+
+/* Screens */
+.screens { display: flex; gap: 24px; overflow-x: auto; padding: 8px 4px 20px; scroll-snap-type: x mandatory; }
+.screens figure { flex: none; margin: 0; scroll-snap-align: start; }
+.screens figcaption { margin-top: 10px; font: 18px/1.2 var(--font-display); text-align: center; }
+.screens iframe { display: block; width: 390px; height: 780px; border: var(--stroke-bold) solid var(--ink); border-radius: 36px; background: var(--paper); }
+.desk { position: relative; overflow: hidden; border: var(--stroke-bold) solid var(--ink); border-radius: 14px; background: var(--paper); box-shadow: var(--lift-3); }
+.desk__bar { display: flex; gap: 6px; padding: 8px 12px; border-bottom: var(--stroke) solid var(--ink); background: var(--paper-sunk); }
+.desk__bar i { width: 11px; height: 11px; border: 1.5px solid var(--ink); border-radius: 50%; }
+.desk__view { position: relative; aspect-ratio: 1280 / 800; }
+.desk__view iframe { position: absolute; top: 0; left: 0; width: 1280px; height: 800px; border: 0; transform-origin: 0 0; }
+@media (max-width: 480px) { .screens iframe { width: 320px; height: 680px; } }
+</style>
+</head>
+<body>
+
+<nav class="sg-nav" aria-label="Styleguide sections">
+	<a class="brand" href="#top"><span data-art="mark"></span>highlight</a>
+	<a href="#principles">Principles</a><a href="#logo">Logo</a><a href="#colour">Colour</a><a href="#type">Type</a>
+	<a href="#shape">Shape</a><a href="#icons">Icons</a><a href="#art">Illustration</a><a href="#navigation">Navigation</a>
+	<a href="#components">Components</a><a href="#comics">Comics</a><a href="#states">States</a><a href="#layout">Layout</a>
+	<a href="#motion">Motion</a><a href="#voice">Voice</a><a href="#a11y">Accessibility</a><a href="#screens">Screens</a>
+</nav>
+
+<header class="band hero" id="top">
+	<div class="wrap hero__grid">
+		<h1>highlight</h1>
+		<div class="meaning">
+			<b>A highlight</b>
+			<p>The few bright moments of a story worth retelling. We find them in the book and draw them as a short comic.</p>
+		</div>
+		<div class="hero__art">
+			<div data-art="lighthouse" data-label="The highlight lighthouse, its beam sweeping"></div>
+			<div class="gulls" data-art="gulls"></div>
+		</div>
+		<div class="meaning">
+			<b>A high light</b>
+			<p>A lighthouse: a light standing high that shows the way. It sits at the centre of every screen and lights what matters.</p>
+		</div>
+	</div>
+	<div data-art="waves"></div>
+</header>
+
+<section class="band" id="principles">
+	<div class="wrap">
+		<h2>Five rules</h2>
+		<p class="lede">The app should feel like a cosy harbour on paper: hand-drawn, warm and calm. It stays minimal because colour and drawings are rationed.</p>
+		<ul class="principles">
+			<li><b>Paper and ink</b><p>Cream surfaces, 2px ink outlines, corners cut by hand. Hard offset shadows, never blurry glass.</p></li>
+			<li><b>One light</b><p>Lamp yellow marks the one thing to look at: highlighted quotes, the chosen scene, the main action. Never decoration.</p></li>
+			<li><b>Real objects, plain words</b><p>Signposts, portholes, luggage tags and a bottle carry the charm. Labels stay literal: "Upload book", not "Set sail".</p></li>
+			<li><b>Cited, not invented</b><p>Every trait, scene and panel shows the passage it came from. Guesses are marked as guesses.</p></li>
+			<li><b>Calm motion</b><p>The beam sweeps while we work, signs swing on hover. Nothing bounces for attention. All motion stops when the OS asks.</p></li>
+		</ul>
+	</div>
+</section>
+
+<section class="band" id="logo">
+	<div class="wrap">
+		<h2>Logo</h2>
+		<p class="lede">The mark is the lighthouse: a red-striped tower, lit lantern and four short rays. The wordmark is lower case Pangolin. The rays are drawn only when the lamp is on.</p>
+		<div class="logos">
+			<div class="logo-tile"><span class="brand clear"><span data-art="mark" data-size="56"></span>highlight</span><small>Lockup. Clear space = height of the lantern on every side.</small></div>
+			<div class="logo-tile theme-dark"><span class="brand"><span data-art="mark" data-size="56"></span>highlight</span><small>On night sea. Same artwork, theme colours.</small></div>
+			<div class="logo-tile"><div style="width:120px" data-art="appIcon"></div><small>App icon and favicon. Fixed colours, sea background.</small></div>
+		</div>
+		<p class="rule">Don't recolour the tower, draw the rays on an unlit mark, add a slogan, or set the wordmark in capitals. Under 24px use the mark alone.</p>
+	</div>
+</section>
+
+<section class="band" id="colour">
+	<div class="wrap">
+		<h2>Colour</h2>
+		<p class="lede">Two themes from one palette. <b>Harbour by day</b> is paper and ink; <b>Night watch</b> is the same harbour at night, with the lamp burning brighter. Each swatch shows day on the left, night on the right.</p>
+		<h3 class="demo-title">Base and brand</h3>
+		<div class="swatches" id="sw-base"></div>
+		<h3 class="demo-title">Section paints</h3>
+		<p class="rule" style="margin-bottom:12px">Each section of a book has its own paint, used only on its signpost sign and tab. Text on paint is always dark ink.</p>
+		<div class="swatches" id="sw-paint"></div>
+		<h3 class="demo-title">Status</h3>
+		<div class="swatches" id="sw-status"></div>
+		<div class="ratio" aria-label="Contrast checks">
+			<div style="background:#FAF4E8;color:#33291F">Ink on paper <span>13.0 : 1</span></div>
+			<div style="background:#FAF4E8;color:#6B5D4F">Soft ink on paper <span>5.8 : 1</span></div>
+			<div style="background:#B5472A;color:#FFFBF3">Paper on button red <span>5.2 : 1</span></div>
+			<div style="background:#F4C04E;color:#33291F">Ink on lamp <span>8.5 : 1</span></div>
+			<div style="background:#16202C;color:#F3EAD8">Night ink on night sea <span>13.6 : 1</span></div>
+			<div style="background:#FAF4E8;color:#B23A2A">Error on paper <span>5.4 : 1</span></div>
+		</div>
+		<p class="rule">Lamp yellow is a background, never a text colour. Rust text is only for links and large display type.</p>
+	</div>
+</section>
+
+<section class="band" id="type">
+	<div class="wrap">
+		<h2>Typography</h2>
+		<p class="lede">Three families, all with Cyrillic, because many books will be Ukrainian. Hand-lettered for voice, rounded for reading, a book face for the book itself.</p>
+		<dl>
+			<div class="specimen"><dt>Display<code>Pangolin 52 / 1.05</code></dt><dd class="display">Which story tonight? Яку історію сьогодні?</dd></div>
+			<div class="specimen"><dt>Heading 1<code>Pangolin 36</code></dt><dd><h1 style="margin:0">Pride and Prejudice</h1></dd></div>
+			<div class="specimen"><dt>Heading 2<code>Pangolin 24</code></dt><dd><h2 style="margin:0">Cast · Персонажі</h2></dd></div>
+			<div class="specimen"><dt>Heading 3<code>Pangolin 19</code></dt><dd><h3 style="margin:0">The Meryton assembly</h3></dd></div>
+			<div class="specimen"><dt>Body<code>Nunito 16 / 1.55</code></dt><dd><p style="margin:0">We read the book twice: once to meet the characters, once to map its scenes. Then we draw portraits of the people who matter most.</p></dd></div>
+			<div class="specimen"><dt>Label<code>Nunito 700 14</code></dt><dd><span class="label">Panel count</span></dd></div>
+			<div class="specimen"><dt>Small<code>Nunito 13 (floor)</code></dt><dd><small class="soft">Chapter 3 · 4% into the book</small></dd></div>
+			<div class="specimen"><dt>Book quote<code>Literata italic 16</code></dt><dd><blockquote class="quote">“She is <mark>tolerable; but not handsome enough</mark> to tempt me.”</blockquote></dd></div>
+			<div class="specimen"><dt>Lettering<code>Pangolin, comic bubbles</code></dt><dd><span class="bubble" style="position:relative;display:inline-block;max-width:320px">Вона відкинула з чола темне волосся.</span></dd></div>
+		</dl>
+		<p class="rule">Sentence case everywhere. No tracked capitals. Book text (quotes, dialog) is never translated; descriptions are always English.</p>
+	</div>
+</section>
+
+<section class="band" id="shape">
+	<div class="wrap">
+		<h2>Shape, line and paper</h2>
+		<p class="lede">Nothing is perfectly round or straight. Corners use uneven radii, outlines are one ink weight, shadows are offset paper, and the page carries a faint grain.</p>
+		<div class="shapes">
+			<div class="shape" style="border-radius:var(--r-sm)">Small<br><code>--r-sm</code><small>inputs, tags</small></div>
+			<div class="shape" style="border-radius:var(--r-md)">Medium<br><code>--r-md</code><small>buttons, notes</small></div>
+			<div class="shape" style="border-radius:var(--r-lg)">Large<br><code>--r-lg</code><small>cards, sheets</small></div>
+			<div class="shape" style="border-radius:var(--r-md);box-shadow:var(--lift-1)">Lift 1<br><code>0 2 0</code><small>resting</small></div>
+			<div class="shape" style="border-radius:var(--r-md);box-shadow:var(--lift-2)">Lift 2<br><code>2 4 0</code><small>cards, buttons</small></div>
+			<div class="shape" style="border-radius:var(--r-md);box-shadow:var(--lift-3)">Lift 3<br><code>4 8 0</code><small>hover, toasts</small></div>
+		</div>
+		<p class="rule">Spacing follows a 4px grid: 4 · 8 · 12 · 16 · 24 · 32 · 48 · 64. Outlines: 2px for UI, 2.5px for illustrations, 3px for comic panel frames.</p>
+	</div>
+</section>
+
+<section class="band" id="icons">
+	<div class="wrap">
+		<h2>Icons</h2>
+		<p class="lede">24px line icons with 2px round strokes in the current text colour. Where a real object fits (bottle for upload, spyglass for search, hanger for clothing), use it.</p>
+		<div class="icons" id="icon-grid"></div>
+	</div>
+</section>
+
+<section class="band" id="art">
+	<div class="wrap">
+		<h2>Illustration</h2>
+		<p class="lede">Few confident shapes, ink outlines, flat paint, a little grain. The lighthouse shows the state of the work, so the same drawing doubles as a status indicator.</p>
+		<div class="arts">
+			<figure><div data-art="lighthouse" data-beam="false"></div><figcaption><b>Lamp lit</b>Ready. Rays on, beam sweeps in the hero.</figcaption></figure>
+			<figure><div data-art="lighthouse" data-state="off"></div><figcaption><b>Lamp off</b>Empty shelf, nothing to show yet.</figcaption></figure>
+			<figure><div data-art="lighthouse" data-state="failed"></div><figcaption><b>Storm</b>Failed. Always paired with the reason.</figcaption></figure>
+			<figure><div><div style="display:flex;gap:18px;align-items:end"><div style="width:60px" data-art="climb" data-step="1"></div><div style="width:60px" data-art="climb" data-step="3"></div><div style="width:60px" data-art="climb" data-step="4"></div></div></div><figcaption><b>Climb</b>Extraction progress: bands fill bottom to top, the lamp lights at the end.</figcaption></figure>
+			<figure><div data-art="bottle"></div><figcaption><b>Message in a bottle</b>Upload. The only place the bottle appears.</figcaption></figure>
+			<figure><div><div class="postcard" style="width:130px"><span data-art="portrait" data-who="elizabeth"></span></div></div><figcaption><b>Portrait placeholder</b>Matches the comic art style: big round eyes, muted earth palette.</figcaption></figure>
+		</div>
+		<p class="rule">Generated images (portraits, panels) use the art style stored in <code>image_style</code>: hand-inked lines, sage, mauve, ochre, terracotta, mint. UI illustrations share that palette so the two never clash.</p>
+	</div>
+</section>
+
+<section class="band" id="navigation">
+	<div class="wrap">
+		<h2>Navigation: the signpost</h2>
+		<p class="lede">A wooden signpost is the main menu. Signs pointing right lead into a section; the sign pointing left goes back. Unvisited signs are bare wood; the current one is painted in its section's colour.</p>
+		<div class="nav-demo">
+			<nav class="rail" aria-label="Book sections (demo)">
+				<a class="brand" href="#navigation"><span data-art="mark"></span>highlight</a>
+				<ul class="signpost">
+					<li><a class="sign sign--back" href="#navigation"><svg class="ico"><use href="#i-back"/></svg>Shelf</a></li>
+					<li><a class="sign s-overview" href="#navigation"><svg class="ico"><use href="#i-lighthouse"/></svg>Overview</a></li>
+					<li><a class="sign s-cast" href="#navigation" aria-current="page"><svg class="ico"><use href="#i-cast"/></svg>Cast<span class="sign__count">24</span></a></li>
+					<li><a class="sign s-scenes" href="#navigation"><svg class="ico"><use href="#i-scenes"/></svg>Scenes<span class="sign__count">112</span></a></li>
+					<li><a class="sign s-world" href="#navigation"><svg class="ico"><use href="#i-world"/></svg>World</a></li>
+					<li><a class="sign s-comics" href="#navigation"><svg class="ico"><use href="#i-comics"/></svg>Comics<span class="sign__count">3</span></a></li>
+				</ul>
+			</nav>
+			<div class="stack">
+				<p><b>Desktop (900px and up):</b> the signpost stands in a 248px rail on the left, logo on top of the pole. Signs tilt ±1°, and swing straight and slide 5px on hover.</p>
+				<p><b>Phones and tablets:</b> a bottom tab bar. The current tab gets a small painted sign behind its icon. The back sign moves to the top bar.</p>
+				<div class="phone" aria-label="Phone tab bar (demo)">
+					<div class="topbar"><a class="btn btn--ghost btn--icon" href="#navigation" aria-label="Back to shelf"><svg class="ico"><use href="#i-back"/></svg></a><span class="topbar__title">Pride and Prejudice</span></div>
+					<nav class="tabbar" aria-label="Book sections (phone demo)">
+						<a href="#navigation" class="s-overview"><svg class="ico"><use href="#i-lighthouse"/></svg><span>Overview</span></a>
+						<a href="#navigation" class="s-cast" aria-current="page"><svg class="ico"><use href="#i-cast"/></svg><span>Cast</span></a>
+						<a href="#navigation" class="s-scenes"><svg class="ico"><use href="#i-scenes"/></svg><span>Scenes</span></a>
+						<a href="#navigation" class="s-world"><svg class="ico"><use href="#i-world"/></svg><span>World</span></a>
+						<a href="#navigation" class="s-comics"><svg class="ico"><use href="#i-comics"/></svg><span>Comics</span></a>
+					</nav>
+				</div>
+				<p class="rule">On the phone home screen the signpost returns as three big signs under the lighthouse (see Screens).</p>
+			</div>
+		</div>
+	</div>
+</section>
+
+<section class="band" id="components">
+	<div class="wrap">
+		<h2>Components</h2>
+		<p class="lede">Built from the tokens in <code>tokens.css</code> and the classes in <code>components.css</code>.</p>
+
+		<h3 class="demo-title">Buttons</h3>
+		<div class="demo">
+			<div class="row">
+				<button class="btn btn--lamp"><svg class="ico"><use href="#i-sparkle"/></svg>Make comic</button>
+				<button class="btn btn--primary"><svg class="ico"><use href="#i-upload"/></svg>Upload book</button>
+				<button class="btn">Choose scene</button>
+				<button class="btn btn--ghost"><svg class="ico"><use href="#i-layers"/></svg>Versions</button>
+				<button class="btn btn--danger"><svg class="ico"><use href="#i-trash"/></svg>Delete</button>
+				<button class="btn" disabled>Still drawing…</button>
+				<button class="btn btn--icon" aria-label="More"><svg class="ico"><use href="#i-more"/></svg></button>
+			</div>
+			<p class="rule">Lamp = the one highlighted action per screen (making a comic). Red = commit actions (upload, save). Plain = everything else. Buttons are 44px tall; small ones (36px) only in dense desktop lists.</p>
+		</div>
+
+		<h3 class="demo-title">Fields</h3>
+		<div class="demo demo-grid">
+			<div class="field">
+				<label class="label" for="f1">What moment should we draw?</label>
+				<textarea class="input" id="f1" maxlength="500" placeholder="First meeting of Elizabeth and Darcy">First meeting of Elizabeth and Darcy</textarea>
+				<div class="field__foot"><span class="hint">Name people, a place or a moment.</span><span class="counter">37 / 500</span></div>
+			</div>
+			<div class="stack">
+				<div class="field search"><label class="vh" for="f2">Search scenes</label><svg class="ico"><use href="#i-spyglass"/></svg><input class="input" id="f2" placeholder="Search scenes, people, places"></div>
+				<div class="field field--error">
+					<label class="label" for="f3">Change the look</label>
+					<input class="input" id="f3" value="" placeholder="Give her a straw bonnet">
+					<span class="error"><svg class="ico"><use href="#i-alert"/></svg>Describe the change in a few words.</span>
+				</div>
+			</div>
+			<div class="stack">
+				<label class="switch"><input type="checkbox" checked> Only scenes with dialog</label>
+				<div class="field"><span class="label">Panels</span><div class="stepper"><button aria-label="Fewer panels">−</button><output>6</output><button aria-label="More panels">+</button></div></div>
+				<div class="field"><span class="label">Image model</span>
+					<div class="seg" role="group" aria-label="Image model"><button aria-pressed="false">Flash<small>≈ $0.4–1</small></button><button aria-pressed="true">Pro<small>≈ $1.3–3</small></button></div>
+				</div>
+			</div>
+		</div>
+
+		<h3 class="demo-title">Tags</h3>
+		<div class="demo">
+			<div class="row">
+				<span class="tag">Lizzy</span><span class="tag">Miss Bennet</span>
+				<span class="tag tag--inferred"><svg class="ico"><use href="#i-sparkle"/></svg>Inferred</span>
+				<span class="tag tag--temporary"><svg class="ico"><use href="#i-clock"/></svg>This scene only</span>
+				<span class="tag tag--invented"><svg class="ico"><use href="#i-sparkle"/></svg>Imagined</span>
+				<span class="tag tag--ok"><svg class="ico"><use href="#i-check"/></svg>Cited</span>
+				<span class="tag tag--info">Drawing 3 / 6</span>
+				<span class="tag tag--warn">Review 72</span>
+				<span class="tag tag--bad">Failed</span>
+				<span class="tag tag--lamp">Picked</span>
+				<span class="tag"><svg class="ico"><use href="#i-coin"/></svg>$0.14</span>
+			</div>
+			<p class="rule">Tags are luggage tags: a punched hole on the left. Aliases, flags (inferred, temporary, invented), statuses and costs. Dashed = a guess.</p>
+		</div>
+
+		<h3 class="demo-title">Cards, quotes and portholes</h3>
+		<div class="demo demo-grid">
+			<article class="card">
+				<div class="card__kicker"><svg class="ico"><use href="#i-scenes"/></svg>Chapter 3 · 4% in</div>
+				<h3>The Meryton assembly</h3>
+				<p class="soft" style="font-size:15px">Bingley urges Darcy to dance; Darcy slights Elizabeth within her hearing.</p>
+				<div class="row"><span class="tag"><svg class="ico"><use href="#i-place"/></svg>Assembly rooms</span><span class="tag"><svg class="ico"><use href="#i-moon"/></svg>Evening</span></div>
+			</article>
+			<article class="card card--lit">
+				<div class="card__kicker"><svg class="ico"><use href="#i-sparkle"/></svg>Picked for your prompt</div>
+				<h3>The Meryton assembly</h3>
+				<p class="soft" style="font-size:15px">"First meeting" → the first scene where both are present and speak.</p>
+				<button class="btn btn--lamp btn--sm">Make comic</button>
+			</article>
+			<div class="stack">
+				<blockquote class="quote">“…he was discovered to be proud; to be above his company, and above being pleased; and not all his <mark>large estate in Derbyshire</mark> could then save him…”<cite><span>Chapter 3</span><span>4% into the book</span></cite></blockquote>
+				<div class="cast-row">
+					<a class="cast-chip" href="#components"><span class="porthole"><span data-art="portrait" data-who="elizabeth"></span><span class="porthole__speaks"><svg class="ico"><use href="#i-bubble"/></svg></span></span>Elizabeth</a>
+					<a class="cast-chip" href="#components"><span class="porthole"><span data-art="portrait" data-who="darcy"></span><span class="porthole__speaks"><svg class="ico"><use href="#i-bubble"/></svg></span></span>Darcy</a>
+					<a class="cast-chip" href="#components"><span class="porthole"><span data-art="portrait" data-who="bingley"></span></span>Bingley</a>
+					<a class="cast-chip" href="#components"><span class="porthole"><span data-art="portrait" data-who="jane"></span></span>Jane</a>
+				</div>
+			</div>
+		</div>
+		<p class="rule">A lit card is the beam falling on one item: at most one per list. Portholes are character avatars; a small bubble means they speak in this scene. Quotes are torn paper slips, always with where they come from.</p>
+
+		<h3 class="demo-title">Portraits and the story line</h3>
+		<div class="demo demo-grid">
+			<div class="row" style="gap:22px;align-items:start">
+				<figure class="postcard" style="width:150px"><span data-art="portrait" data-who="elizabeth"></span><figcaption>Elizabeth<small>Base · v2</small></figcaption></figure>
+				<figure class="postcard" style="width:150px"><span data-art="portrait" data-who="darcy" data-mood="stern"></span><figcaption>Darcy<small>Look · ch. 34</small></figcaption></figure>
+			</div>
+			<div class="stack">
+				<div class="storyline">
+					<span class="storyline__mark" style="left:2%">Base</span>
+					<span class="storyline__mark" style="left:34%">Ball</span>
+					<span class="storyline__mark" style="left:71%">Pemberley</span>
+					<label class="vh" for="sl">Point in the story</label>
+					<input id="sl" type="range" min="0" max="100" value="34" style="--p:34%">
+					<div class="storyline__ends"><span>Start</span><span>End</span></div>
+				</div>
+				<p class="rule">The story line picks a point in the book (an offset). Marks show where the book changes a character's look. Moving it shows the portrait valid at that point, or offers to draw one.</p>
+			</div>
+		</div>
+
+		<h3 class="demo-title">Progress and waiting</h3>
+		<div class="demo demo-grid">
+			<div class="climb">
+				<div class="climb__art" data-art="climb" data-step="2"></div>
+				<div class="stack" style="--s4:10px">
+					<ol>
+						<li data-state="done">Book received</li>
+						<li data-state="done">Meeting the characters</li>
+						<li data-state="now">Mapping scenes and places</li>
+						<li>Drawing portraits</li>
+						<li>Lamp lit</li>
+					</ol>
+					<div class="meter" role="progressbar" aria-label="Scene chunks" aria-valuenow="5" aria-valuemin="0" aria-valuemax="9"><span style="width:55%"></span></div>
+					<small class="soft">Part 5 of 9 · $0.06 so far</small>
+				</div>
+			</div>
+			<div class="beam-wait" style="aspect-ratio:4/3">Drawing panel 3…</div>
+			<div class="stack">
+				<div class="note note--ok"><svg class="ico"><use href="#i-check"/></svg><div><b>Comic ready</b><p>6 panels · $1.42</p></div></div>
+				<div class="note note--warn"><svg class="ico"><use href="#i-clock"/></svg><div><b>Still drawing portraits</b><p>You can make comics now; missing faces are drawn on the way.</p></div></div>
+				<div class="note note--bad"><svg class="ico"><use href="#i-alert"/></svg><div><b>The lamp went out</b><p>Claude stopped while reading chapter 12. Upload the book again to retry.</p></div></div>
+			</div>
+		</div>
+		<p class="rule">Never a spinner alone. Waiting shows what is happening in words, a count when we have one, and the cost so far. Panels still being drawn show the beam sweeping over an empty frame.</p>
+
+		<h3 class="demo-title">Upload, sheets and empty states</h3>
+		<div class="demo demo-grid">
+			<label class="dropzone"><input type="file" class="vh" accept=".epub,.fb2,.txt"><span data-art="bottle"></span><strong>Drop a book into the bottle</strong><span class="soft">EPUB, FB2 or TXT, up to 50 MB</span><span class="btn btn--primary btn--sm">Choose file</span></label>
+			<div class="sheet" role="dialog" aria-labelledby="sh1">
+				<div class="sheet__head"><h3 id="sh1" style="margin:0">Delete this comic?</h3><button class="btn btn--ghost btn--icon" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></div>
+				<p class="soft" style="margin:0">“The Meryton assembly” and its 6 panels will be removed. This can't be undone.</p>
+				<div class="sheet__foot"><button class="btn">Keep it</button><button class="btn btn--danger">Delete comic</button></div>
+			</div>
+			<div class="empty card card--flat"><div data-art="lighthouse" data-state="off"></div><h3 style="margin:0">Your shelf is empty</h3><p style="margin:0">Upload a novel and we'll read it, meet its people and light up its scenes.</p><button class="btn btn--primary">Upload book</button></div>
+		</div>
+
+		<h3 class="demo-title">Night watch</h3>
+		<div class="demo night">
+			<div class="demo-grid">
+				<article class="card card--lit"><div class="card__kicker"><svg class="ico"><use href="#i-sparkle"/></svg>Picked for your prompt</div><h3>Darcy's letter</h3><p class="soft" style="font-size:15px">Elizabeth reads the letter in the grove at Rosings.</p><button class="btn btn--lamp btn--sm">Make comic</button></article>
+				<div class="stack"><blockquote class="quote">“Be not alarmed, madam, on receiving this letter…”<cite><span>Chapter 35</span><span>36% in</span></cite></blockquote><div class="row"><button class="btn btn--primary">Upload book</button><span class="tag tag--ok">Cited</span><span class="tag tag--inferred">Inferred</span></div></div>
+				<div class="climb"><div class="climb__art" data-art="climb" data-step="4"></div><ol><li data-state="done">Book received</li><li data-state="done">Characters</li><li data-state="done">Scenes</li><li data-state="done">Portraits</li><li data-state="done">Lamp lit</li></ol></div>
+			</div>
+			<p class="rule">The dark theme follows the OS. Surfaces become night sea, ink becomes paper, the lamp gets brighter. Comic panels and bubbles keep their printed colours.</p>
+		</div>
+	</div>
+</section>
+
+<section class="band" id="comics">
+	<div class="wrap">
+		<h2>Comics and lettering</h2>
+		<p class="lede">Panels arrive without text. The app letters them: bubbles go inside the panel's <code>bubbleArea</code>, with the tail toward the speaker. Each panel's dialog and source quote are also listed as text below it, for screen readers and for checking the adaptation.</p>
+		<div class="comic">
+			<figure class="is-wide" style="margin:0"><div class="panel"><span data-art="panel" data-kind="establishing"></span><span class="caption-box">The assembly at Meryton</span></div></figure>
+			<figure class="is-landscape" style="margin:0"><div class="panel"><span data-art="panel" data-kind="medium"></span><span class="bubble" style="left:4%;top:5%;--tail:24%">Come, Darcy, I must have you dance.</span></div></figure>
+			<figure class="is-portrait" style="margin:0"><div class="panel"><span data-art="panel" data-kind="close"></span><span class="bubble bubble--right" style="left:5%;top:3%;max-width:84%;--tail:58%">She is tolerable; but not handsome enough to tempt me.</span></div></figure>
+		</div>
+		<div class="demo-grid" style="margin-top:20px">
+			<div><b>Bubble</b><p class="rule">Pangolin on warm white, 2.5px ink, uneven oval. Size scales with the panel (12.5–17px). One speaker per bubble. Max 62% of the panel width.</p></div>
+			<div><b>Caption</b><p class="rule">Pale lamp box in the top-left corner for narration and place. Never more than one per panel.</p></div>
+			<div><b>No bubble area</b><p class="rule">When <code>bubbleArea</code> is null, the lines go below the panel as a caption strip instead of covering the drawing.</p></div>
+		</div>
+	</div>
+</section>
+
+<section class="band" id="states">
+	<div class="wrap">
+		<h2>Statuses in words and pictures</h2>
+		<p class="lede">Every backend status has one label, one picture and one line of help. Use these words everywhere.</p>
+		<div class="scroll"><table>
+			<thead><tr><th>Status</th><th>Label</th><th>Picture</th><th>Help line</th></tr></thead>
+			<tbody id="status-rows"></tbody>
+		</table></div>
+		<h3 class="demo-title">Errors from the API</h3>
+		<div class="scroll"><table>
+			<thead><tr><th>Response</th><th>Where</th><th>What we say</th></tr></thead>
+			<tbody>
+				<tr><td><code>400</code></td><td>Upload</td><td>“We can't read this file. Use EPUB, FB2 or UTF-8 TXT.”</td></tr>
+				<tr><td><code>413</code></td><td>Upload</td><td>“This book is over 50 MB. Try a version without images.”</td></tr>
+				<tr><td><code>409</code></td><td>Comic, portrait, edit</td><td>“This book is still being read. Comics open once portraits start.” / “Wait for this portrait to finish, then edit it.”</td></tr>
+				<tr><td><code>422</code></td><td>Comic from prompt</td><td>“No scene matches that. Try names and a place, like ‘Darcy's letter at Rosings’, or pick from the list.”</td></tr>
+				<tr><td><code>502</code></td><td>Comic from prompt</td><td>“We couldn't pick a scene this time. Try again or choose one from Scenes.”</td></tr>
+				<tr><td><code>404</code></td><td>Images</td><td>Not an error while drawing: show the beam placeholder until the image is READY.</td></tr>
+			</tbody>
+		</table></div>
+	</div>
+</section>
+
+<section class="band" id="layout">
+	<div class="wrap">
+		<h2>Layout and breakpoints</h2>
+		<p class="lede">Mobile first. One column on phones, the signpost rail from 900px, content never wider than 1120px.</p>
+		<div class="scroll"><table>
+			<thead><tr><th>Width</th><th>Navigation</th><th>Grid</th><th>Notes</th></tr></thead>
+			<tbody>
+				<tr><td>&lt; 600px phone</td><td>Top bar + bottom tab bar</td><td>1 column, 16px gutters</td><td>Comic panels stack full width; sheets slide up from the bottom; 44px targets.</td></tr>
+				<tr><td>600–899px tablet</td><td>Top bar + bottom tab bar</td><td>2 columns, 24px gutters</td><td>Comic uses its panel grid; cast in 3–4 columns.</td></tr>
+				<tr><td>≥ 900px desktop</td><td>Signpost rail 248px</td><td>Up to 1120px, 12 columns, 24–32px gutters</td><td>Character page splits portrait (5) and evidence (7).</td></tr>
+			</tbody>
+		</table></div>
+		<p class="rule">Respect safe areas (<code>env(safe-area-inset-*)</code>) on the tab bar and sheets. Comic panel grid: 6 tracks; wide panels span 6, landscape 4, square 3, portrait 2.</p>
+	</div>
+</section>
+
+<section class="band" id="motion">
+	<div class="wrap">
+		<h2>Motion</h2>
+		<div class="scroll"><table>
+			<thead><tr><th>Motion</th><th>Where</th><th>Timing</th></tr></thead>
+			<tbody>
+				<tr><td>Beam sweep</td><td>Hero lighthouse while the shelf is working; idle otherwise</td><td>7s ease-in-out loop</td></tr>
+				<tr><td>Beam wipe</td><td>Panels, portraits and backgrounds still drawing</td><td>2.6s loop</td></tr>
+				<tr><td>Rope pull</td><td>Progress meters</td><td>1.2s linear loop</td></tr>
+				<tr><td>Sign swing</td><td>Signpost hover and focus</td><td>220ms, slight overshoot</td></tr>
+				<tr><td>Lift</td><td>Buttons and cards on hover / press</td><td>120ms ease-out</td></tr>
+				<tr><td>Drop in</td><td>Toasts, sheets</td><td>420ms, slight overshoot</td></tr>
+			</tbody>
+		</table></div>
+		<p class="rule">With <code>prefers-reduced-motion</code>, loops stop and transitions become instant. A finished comic appears panel by panel only once, in reading order.</p>
+	</div>
+</section>
+
+<section class="band" id="voice">
+	<div class="wrap">
+		<h2>Voice</h2>
+		<p class="lede">A friendly lighthouse keeper: short sentences, warm, never cute when something breaks. Harbour words belong to pictures and headings; buttons say exactly what happens.</p>
+		<div class="do-dont">
+			<div><h3><svg class="ico" style="color:var(--ok)"><use href="#i-check"/></svg>Say</h3><ul>
+				<li>Upload book · Make comic · Draw again · Change look</li>
+				<li>“Meeting the characters · part 2 of 3”</li>
+				<li>“Imagined: the book never describes her looks.”</li>
+				<li>“Inferred from the text” on guessed roles and ages</li>
+				<li>“About $1.40” when we show cost</li>
+			</ul></div>
+			<div><h3><svg class="ico" style="color:var(--bad)"><use href="#i-close"/></svg>Don't say</h3><ul>
+				<li>Set sail · Cast off · Ahoy (in buttons or errors)</li>
+				<li>“Processing…” with no detail</li>
+				<li>“AI magic”, “instantly”, exclamation marks in errors</li>
+				<li>Model names in the main flow (keep them in Advanced)</li>
+				<li>Character names inside generated-image prompts (that's a backend rule too)</li>
+			</ul></div>
+		</div>
+	</div>
+</section>
+
+<section class="band" id="a11y">
+	<div class="wrap">
+		<h2>Accessibility</h2>
+		<ul class="principles">
+			<li><b>Contrast</b><p>Text 4.5:1 or more in both themes; outlines and icons 3:1. Yellow is never text.</p></li>
+			<li><b>Focus</b><p>Every control shows a 2.5px ink ring with a lamp halo. Tab order follows reading order.</p></li>
+			<li><b>Signs are links</b><p>The signpost is a nav list of links with <code>aria-current</code>. Arrow shapes are decoration only.</p></li>
+			<li><b>Comics as text</b><p>Each panel has alt text from its script, plus its dialog with speakers and the source quote in HTML.</p></li>
+			<li><b>Targets</b><p>44px minimum on touch. Inputs at 16px so phones don't zoom.</p></li>
+			<li><b>Languages</b><p>Set <code>lang</code> on quotes and bubbles to the book's language (for example <code>uk</code>).</p></li>
+		</ul>
+	</div>
+</section>
+
+<section class="band" id="screens">
+	<div class="wrap">
+		<h2>Screens</h2>
+		<p class="lede">A clickable prototype built only from these components: <a href="prototype.html">open prototype.html</a>. Desktop first, then the same screens on a phone.</p>
+		<div class="desk" id="desk"><div class="desk__bar"><i></i><i></i><i></i></div><div class="desk__view"><iframe src="prototype.html#harbour" title="Prototype, desktop width" loading="lazy"></iframe></div></div>
+		<div class="row" style="margin:14px 0 26px" id="desk-tabs" role="group" aria-label="Desktop screen">
+			<button class="btn btn--sm" data-r="harbour" aria-pressed="true">Harbour</button><button class="btn btn--sm" data-r="upload">Upload</button><button class="btn btn--sm" data-r="book">Book</button><button class="btn btn--sm" data-r="character">Character</button><button class="btn btn--sm" data-r="scenes">Scenes</button><button class="btn btn--sm" data-r="new-comic">New comic</button><button class="btn btn--sm" data-r="comic">Comic</button>
+		</div>
+		<div class="screens">
+			<figure><iframe src="prototype.html#harbour" title="Prototype on a phone: harbour" loading="lazy"></iframe><figcaption>Harbour</figcaption></figure>
+			<figure><iframe src="prototype.html#book" title="Prototype on a phone: book" loading="lazy"></iframe><figcaption>Book</figcaption></figure>
+			<figure><iframe src="prototype.html#character" title="Prototype on a phone: character" loading="lazy"></iframe><figcaption>Character</figcaption></figure>
+			<figure><iframe src="prototype.html#new-comic" title="Prototype on a phone: new comic" loading="lazy"></iframe><figcaption>New comic</figcaption></figure>
+			<figure><iframe src="prototype.html#comic" title="Prototype on a phone: comic" loading="lazy"></iframe><figcaption>Comic</figcaption></figure>
+		</div>
+		<p class="rule">Sample content: Pride and Prejudice by Jane Austen (public domain). Portraits and panels are placeholders drawn in the app's art style.</p>
+	</div>
+</section>
+
+<script src="illustrations.js"></script>
+<script>
+{
+	const sw = (rows) => rows.map(([name, token, day, night, use, t]) => `
+		<div class="sw" style="--c:var(${token})${t ? ';--t:' + t : ''}">
+			<div class="sw__chips"><span>${day}</span><span>${night}</span></div>
+			<div class="sw__body"><b>${name}</b><code>${token}</code><p>${use}</p></div>
+		</div>`).join('');
+	document.getElementById('sw-base').innerHTML = sw([
+		['Paper', '--paper', '#FAF4E8', '#16202C', 'Page background, with grain.'],
+		['Card', '--card', '#FFFBF3', '#212C3C', 'Cards, bars, sheets, inputs.'],
+		['Ink', '--ink', '#33291F', '#F3EAD8', 'Text, outlines, line art.', 'var(--paper)'],
+		['Soft ink', '--ink-soft', '#6B5D4F', '#B9AF9F', 'Secondary text, hints.', 'var(--paper)'],
+		['Lighthouse red', '--rust-strong', '#B5472A', '#E87A57', 'Primary buttons, tower, quote rule.', 'var(--on-rust)'],
+		['Lamp', '--lamp', '#F4C04E', '#FFD36B', 'The one highlighted thing.'],
+		['Lamp glow', '--lamp-glow', '#FCE7A8', 'lamp 26%', 'Highlighter, beam, focus halo.'],
+		['Sea', '--sea', '#3F7A7C', '#7DB7B3', 'Progress, water, info.', 'var(--paper)'],
+		['Sea mist', '--sea-soft', '#D6E7E2', '#1E3640', 'Water bands, portrait wells.'],
+		['Brass', '--brass', '#D9B26A', '#B8924F', 'Porthole rings only.'],
+		['Wood', '--wood', '#DDBB92', '#8C6A4C', 'Unpainted signs.'],
+		['Rock', '--rock', '#9A958F', '#5B6372', 'Rocks, unlit things.'],
+	]);
+	document.getElementById('sw-paint').innerHTML = sw([
+		['Overview', '--paint-overview', '#E07A5A', '#E0714F', 'Lighthouse red, the book home.', '#33291F'],
+		['Cast', '--paint-cast', '#D3A7BA', '#C597AC', 'Dusty mauve.', '#33291F'],
+		['Scenes', '--paint-scenes', '#EBC062', '#E2B04A', 'Mustard ochre.', '#33291F'],
+		['World', '--paint-world', '#A9C29B', '#93B286', 'Sage: places and setting.', '#33291F'],
+		['Comics', '--paint-comics', '#8FBFBA', '#7DB7B3', 'Pale sea.', '#33291F'],
+	]);
+	document.getElementById('sw-status').innerHTML = sw([
+		['Done', '--ok', '#4E6B44', '#A9C79B', 'Ready, cited. Pair with --ok-soft.', 'var(--paper)'],
+		['Waiting', '--warn', '#8A6412', '#F0C76A', 'Partial, temporary, low review score.', 'var(--paper)'],
+		['Failed', '--bad', '#B23A2A', '#F08A74', 'Failures, destructive actions.', 'var(--paper)'],
+		['Working', '--info', '#2F6668', '#8CC4C0', 'In progress, hints.', 'var(--paper)'],
+	]);
+
+	document.getElementById('icon-grid').innerHTML = HL.icons.map((n) => `<div><svg class="ico"><use href="#i-${n}"/></svg>${n}</div>`).join('');
+
+	const tag = (cls, txt) => `<span class="tag ${cls}">${txt}</span>`;
+	const st = [
+		['Book', 'UPLOADED', 'Book received', 'Climb, step 1', 'We have the file and start reading in a moment.', 'tag--info'],
+		['Book', 'EXTRACTING_CHARACTERS', 'Meeting the characters', 'Climb, step 2 + meter', 'Reading part 2 of 3. This takes a minute or two.', 'tag--info'],
+		['Book', 'EXTRACTING_SCENES', 'Mapping scenes and places', 'Climb, step 3 + meter', 'Part 5 of 9. Then we build the world.', 'tag--info'],
+		['Book', 'GENERATING_CHARACTERS', 'Drawing portraits', 'Climb, step 4', 'The book is ready to explore. Faces appear as they are drawn.', 'tag--warn'],
+		['Book', 'READY', 'Lamp lit', 'Lit lighthouse', 'Everything is ready.', 'tag--ok'],
+		['Book', 'FAILED', 'The lamp went out', 'Storm', 'Show errorMessage, then “Upload the book again to retry.”', 'tag--bad'],
+		['Comic', 'PENDING', 'Waiting its turn', 'Empty frames', 'Another comic is being drawn first.', 'tag--info'],
+		['Comic', 'SCRIPTING', 'Writing the script', 'Empty frames', 'Choosing panels and lines from the scene.', 'tag--info'],
+		['Comic', 'DRAWING_BACKGROUND', 'Painting the place', 'Beam wipe on frames', 'Drawing the empty room first, for consistency.', 'tag--info'],
+		['Comic', 'DRAWING_PANELS', 'Drawing panels', 'Panels fill in', 'Drawing 3 of 6. Each panel is checked and redrawn if needed.', 'tag--info'],
+		['Comic', 'READY', 'Ready', 'Panels', 'Show cost and “Redraw” in the menu.', 'tag--ok'],
+		['Comic', 'FAILED', 'Couldn\'t draw this', 'Storm', 'Show the error; offer “Draw again”.', 'tag--bad'],
+		['Portrait / image', 'PENDING · GENERATING', 'Drawing…', 'Beam wipe', '—', 'tag--info'],
+		['Portrait / image', 'FAILED', 'No picture', 'Text description', 'Use the text look instead; offer “Try again”.', 'tag--bad'],
+	];
+	document.getElementById('status-rows').innerHTML = st.map(([kind, code, label, pic, help, cls]) =>
+		`<tr><td><small class="soft">${kind}</small><br><code>${code}</code></td><td>${tag(cls, label)}</td><td>${pic}</td><td>${help}</td></tr>`).join('');
+
+	const desk = document.getElementById('desk');
+	const frame = desk.querySelector('iframe');
+	const fit = () => { frame.style.transform = `scale(${desk.clientWidth / 1280})`; };
+	const deskRo = new ResizeObserver(fit);
+	deskRo.observe(desk);
+	document.getElementById('desk-tabs').addEventListener('click', (e) => {
+		const b = e.target.closest('button[data-r]');
+		if (!b) return;
+		frame.src = 'prototype.html#' + b.dataset.r;
+		for (const x of b.parentElement.children) x.setAttribute('aria-pressed', String(x === b));
+	});
+	document.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => {
+		for (const x of b.parentElement.children) x.setAttribute('aria-pressed', String(x === b));
+	}));
+	const sl = document.getElementById('sl');
+	sl.addEventListener('input', () => sl.style.setProperty('--p', sl.value + '%'));
+}
+</script>
+</body>
+</html>
