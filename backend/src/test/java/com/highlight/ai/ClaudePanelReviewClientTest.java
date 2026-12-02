@@ -14,6 +14,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -43,6 +47,7 @@ class ClaudePanelReviewClientTest {
 			{"checks":[{"id":"people","comparison":"one man","pass":true,"severity":"MINOR","note":""},
 			{"id":"person-A-outfit","comparison":"nightshirt; long coat","pass":false,"severity":"CRITICAL",
 			"note":"wears a long coat"}],
+			"heads":[{"person":"A","image":1,"left":10,"top":20,"right":110,"bottom":170}],
 			"repair":"Replace the man's long coat with a white nightshirt"}""";
 
 	private WireMockServer server;
@@ -84,6 +89,7 @@ class ClaudePanelReviewClientTest {
 				new PanelReview.Check("people", "one man", true, PanelReview.Severity.MINOR, ""),
 				new PanelReview.Check("person-A-outfit", "nightshirt; long coat", false,
 						PanelReview.Severity.CRITICAL, "wears a long coat")),
+				List.of(new PanelReview.Head("A", 1, 10, 20, 110, 170)),
 				"Replace the man's long coat with a white nightshirt"), new TokenUsage(3000, 200));
 
 		// when
@@ -115,6 +121,24 @@ class ClaudePanelReviewClientTest {
 		assertTrue(actual.result().hasCriticalFailure());
 	}
 
+	@Test
+	void review_decodableImages_sendsTheirPixelSizes() throws IOException {
+		// given
+		stubMessage("end_turn", REVIEW);
+		var bytes = new ByteArrayOutputStream();
+		ImageIO.write(new BufferedImage(1024, 768, BufferedImage.TYPE_INT_RGB), "png", bytes);
+		var input = input();
+
+		// when
+		client.review(new PanelReviewInput(new CaptionedImage("Image 1: the panel to review.", bytes.toByteArray(),
+				"image/png"), input.references(), input.checklist()));
+
+		// then
+		server.verify(postRequestedFor(urlPathEqualTo("/v1/messages"))
+				.withRequestBody(matchingJsonPath("$.messages[0].content[0].text",
+						equalTo("Image 1: the panel to review. 1024 x 768 pixels."))));
+	}
+
 	@ParameterizedTest
 	@CsvSource(delimiter = '|', value = {
 			"'' | Model returned a panel review without checks",
@@ -128,7 +152,7 @@ class ClaudePanelReviewClientTest {
 		var checks = Stream.of(ids.split(",")).filter(id -> !id.isEmpty())
 				.map(id -> "{\"id\":\"" + id + "\",\"comparison\":\"\",\"pass\":true,\"severity\":\"MINOR\",\"note\":\"\"}")
 				.collect(Collectors.joining(","));
-		stubMessage("end_turn", "{\"checks\":[" + checks + "],\"repair\":\"\"}");
+		stubMessage("end_turn", "{\"checks\":[" + checks + "],\"heads\":[],\"repair\":\"\"}");
 
 		// when
 		var exception = assertThrows(ExtractionException.class, () -> client.review(input()));

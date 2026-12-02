@@ -7,6 +7,7 @@ import com.highlight.ai.ImageGenerationClient.SourceImage;
 import com.highlight.ai.PanelReview;
 import com.highlight.ai.PanelReviewClient;
 import com.highlight.ai.PanelReviewInput;
+import com.highlight.ai.TokenUsage;
 import com.highlight.config.ComicProperties;
 import com.highlight.entity.AttemptAction;
 import com.highlight.entity.ComicPanelAttempt;
@@ -23,12 +24,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * The check-and-repair loop of one panel image ({@code highlight.comic.review}). Each drawing is reviewed against the
- * panel's checklist and scored by its failed checks ({@link PanelReview#score()}); a drawing with no critical failure
- * and at least {@code acceptScore} is kept. Otherwise the next
- * attempt edits the drawing when the review names one fix, or draws the panel again told the faults, until
+ * panel's checklist, its faces are compared close-up ({@link FaceChecker}), and it is scored by its failed checks
+ * ({@link PanelReview#score()}); a drawing with no critical failure and at least {@code acceptScore} is kept. Otherwise
+ * the next attempt edits the drawing when the review names one fix, or draws the panel again told the faults, until
  * {@code maxAttempts} drawings or the comic's {@code maxImageCostPerComic}. The best drawing is kept: one without a
  * critical failure beats one with, then the smaller penalty wins. A review that fails ends the loop with the drawings
  * so far, so a panel never fails because of its review; a drawing that fails after the first one ends it too.
@@ -44,6 +46,8 @@ public class PanelReviewLoop {
 	private static final int NO_CRITICAL_BONUS = 1000;
 
 	private final PanelReviewClient reviewClient;
+
+	private final FaceChecker faceChecker;
 
 	private final ComicPanelAttemptRepository attemptRepository;
 
@@ -145,18 +149,33 @@ public class PanelReviewLoop {
 			var input = new PanelReviewInput(new CaptionedImage("Image 1: the panel to review.", drawing.bytes(),
 					drawing.mimeType()), references, checklist);
 			ExtractionResponse<PanelReview> response = reviewClient.review(input);
-			var cost = costCalculator.cost(response.usage(), properties.review().pricing());
-			comicRepository.addUsage(request.comicId(), response.usage().inputTokens(),
-					response.usage().outputTokens(), cost, BigDecimal.ZERO);
-			bookRepository.addPortraitUsage(request.bookId(), response.usage().inputTokens(),
-					response.usage().outputTokens(), cost, BigDecimal.ZERO);
-			log.info("Panel reviewed: {}, score={}, critical={}, {}", request.target(), response.result().score(),
-					response.result().hasCriticalFailure(), verdict(response.result()));
-			return Optional.of(new Reviewed(response.result(), cost));
+			var cost = recordUsage(request, response.usage());
+			var faces = faceChecker.check(new SourceImage(drawing.bytes(), drawing.mimeType()), request.references(),
+					request.input().figures(), response.result(), request.target());
+			for (var usage : faces.usages()) {
+				cost = cost.add(recordUsage(request, usage));
+			}
+			var review = response.result().withFailures(faces.failures());
+			log.info("Panel reviewed: {}, score={}, critical={}, {}", request.target(), review.score(),
+					review.hasCriticalFailure(), verdict(review));
+			return Optional.of(new Reviewed(review, faces.notes(), cost));
 		} catch (RuntimeException e) {
 			log.warn("Panel review failed; keeping the drawing unreviewed: {}", request.target(), e);
 			return Optional.empty();
 		}
+	}
+
+	/**
+	 * Adds one review call to the usage of the comic and the book.
+	 *
+	 * @return the call's cost
+	 */
+	private BigDecimal recordUsage(Request request, TokenUsage usage) {
+		var cost = costCalculator.cost(usage, properties.review().pricing());
+		comicRepository.addUsage(request.comicId(), usage.inputTokens(), usage.outputTokens(), cost, BigDecimal.ZERO);
+		bookRepository.addPortraitUsage(request.bookId(), usage.inputTokens(), usage.outputTokens(), cost,
+				BigDecimal.ZERO);
+		return cost;
 	}
 
 	private void saveAttempt(Request request, int attempt, AttemptAction action, GeneratedImage drawing,
@@ -168,7 +187,7 @@ public class PanelReviewLoop {
 					.action(action)
 					.score(review.map(reviewed -> reviewed.review().score()).orElse(null))
 					.critical(review.map(reviewed -> reviewed.review().hasCriticalFailure()).orElse(null))
-					.review(review.map(reviewed -> summary(reviewed.review())).orElse(null))
+					.review(review.map(reviewed -> summary(reviewed)).orElse(null))
 					.repair(review.map(reviewed -> blankToNull(reviewed.review().repair())).orElse(null))
 					.imageCostUsd(request.model().pricing().cost(drawing.inputTokens(), drawing.outputTokens()))
 					.reviewCostUsd(review.map(Reviewed::cost).orElse(BigDecimal.ZERO))
@@ -227,14 +246,15 @@ public class PanelReviewLoop {
 	}
 
 	/**
-	 * One line per check, passed ones included, with what the review compared, so a wrong verdict can be explained.
+	 * One line per check, passed ones included, with what the review compared, and one per compared face, so a wrong
+	 * verdict can be explained.
 	 */
-	private static String summary(PanelReview review) {
-		return review.checks().stream()
+	private static String summary(Reviewed reviewed) {
+		var checks = reviewed.review().checks().stream()
 				.map(check -> check.id() + ": " + (check.pass() ? "PASS"
 						: "FAIL " + check.severity() + (isBlank(check.note()) ? "" : " - " + check.note().strip()))
-							  + (isBlank(check.comparison()) ? "" : " [" + check.comparison().strip().replaceAll("\\s+", " ") + "]"))
-				.collect(Collectors.joining("\n"));
+							  + (isBlank(check.comparison()) ? "" : " [" + check.comparison().strip().replaceAll("\\s+", " ") + "]"));
+		return Stream.concat(checks, reviewed.faceNotes().stream()).collect(Collectors.joining("\n"));
 	}
 
 	private static void logOutcome(Request request, int attempts, Candidate best, boolean reviewed) {
@@ -251,7 +271,7 @@ public class PanelReviewLoop {
 		return isBlank(value) ? null : value.strip();
 	}
 
-	private record Reviewed(PanelReview review, BigDecimal cost) {
+	private record Reviewed(PanelReview review, List<String> faceNotes, BigDecimal cost) {
 	}
 
 	/**

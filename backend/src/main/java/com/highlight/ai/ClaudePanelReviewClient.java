@@ -1,9 +1,14 @@
 package com.highlight.ai;
 
+import com.highlight.ai.ClaudeStructuredCaller.CaptionedImage;
 import com.highlight.config.ComicProperties;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import javax.imageio.ImageIO;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.stream.Collectors;
 
@@ -11,6 +16,7 @@ import java.util.stream.Collectors;
  * Claude implementation of the panel review, on the review model with vision, structured outputs and server-side
  * refusal fallbacks, because a panel may show violence the safety classifiers decline.
  */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class ClaudePanelReviewClient implements PanelReviewClient {
@@ -49,6 +55,9 @@ public class ClaudePanelReviewClient implements PanelReviewClient {
 			slightly darker green dress. face: pass; outfit: fail, MINOR, "darker green".
 			  - Reference: black boots. Panel: cropped at the waist. outfit: pass, boots not visible.
 			- note: what is wrong, in a few words.
+			- heads: for every person with a reference image whose face the panel shows, from the front to the side, \
+			two tight boxes in pixels around the head from hair to chin: one in image 1 and one in that person's reference image. \
+			None for a person whose face is hidden or seen from behind, and none in other images.
 			- repair: when the most important failure can be fixed by editing the image (clothing, a prop, a feature, \
 			removing text, a frame, an object or an extra person), one instruction for that edit, naming what to \
 			change and into what, without image numbers. Empty when nothing failed or the panel must be drawn again: \
@@ -61,14 +70,28 @@ public class ClaudePanelReviewClient implements PanelReviewClient {
 
 	@Override
 	public ExtractionResponse<PanelReview> review(PanelReviewInput input) {
-		var images = new ArrayList<ClaudeStructuredCaller.CaptionedImage>();
-		images.add(input.panel());
-		images.addAll(input.references());
+		var images = new ArrayList<CaptionedImage>();
+		images.add(sized(input.panel()));
+		input.references().forEach(reference -> images.add(sized(reference)));
 		var review = properties.review();
 		var response = caller.callWithImages(review.model(), REVIEW_PROMPT, images, checklist(input),
 				PanelReview.class, review.effort());
 		validate(response.result(), input);
 		return response;
+	}
+
+	/**
+	 * The image with its pixel size in the caption, for the head boxes; unchanged when it cannot be decoded.
+	 */
+	private static CaptionedImage sized(CaptionedImage image) {
+		try {
+			var decoded = ImageIO.read(new ByteArrayInputStream(image.bytes()));
+			return decoded == null ? image : new CaptionedImage(image.caption() + " " + decoded.getWidth() + " x "
+																+ decoded.getHeight() + " pixels.", image.bytes(), image.mimeType());
+		} catch (IOException e) {
+			log.warn("Review image could not be decoded; sent without its size: caption={}", image.caption(), e);
+			return image;
+		}
 	}
 
 	private static String checklist(PanelReviewInput input) {

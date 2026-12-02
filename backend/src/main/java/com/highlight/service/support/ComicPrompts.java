@@ -92,7 +92,11 @@ public final class ComicPrompts {
 		}
 
 		boolean hasDetails() {
-			return !isBlank(features) || !isBlank(props);
+			return hasFeatures() || !isBlank(props);
+		}
+
+		boolean hasFeatures() {
+			return !isBlank(features);
 		}
 
 		private static String joinParts(String outfit, String features, String props) {
@@ -335,7 +339,7 @@ public final class ComicPrompts {
 		var image = "image " + (figure.referenceImage() + 1);
 		var face = person + " is the person of " + image + ": the same face, apparent age, hair, facial hair and build";
 		if (figure.sceneReference()) {
-			items.add(new ChecklistItem(id + "-face", face + "."));
+			items.add(new ChecklistItem(faceItemId(figure), face + "."));
 			items.add(new ChecklistItem(id + "-outfit", person + " wears the clothing of " + image + "."
 														+ (look == null || isBlank(look.outfit()) ? ""
 					: " " + look.outfitText())));
@@ -344,14 +348,21 @@ public final class ComicPrompts {
 															 + " shows them. " + look.detailsText()));
 			}
 		} else if (look == null) {
-			items.add(new ChecklistItem(id + "-face", face + "."));
+			items.add(new ChecklistItem(faceItemId(figure), face + "."));
 			items.add(new ChecklistItem(id + "-outfit", person + " wears the clothing of " + image + "."));
 		} else {
-			items.add(new ChecklistItem(id + "-face", face + (isBlank(look.features()) ? "."
+			items.add(new ChecklistItem(faceItemId(figure), face + (!look.hasFeatures() ? "."
 					: ", except where the features in " + id + "-details say otherwise.")));
 			addLookItems(items, id, person, look);
 		}
 		return items;
+	}
+
+	/**
+	 * Id of the checklist item on a person's face.
+	 */
+	static String faceItemId(Figure figure) {
+		return "person-" + figure.label() + "-face";
 	}
 
 	private static void addLookItems(List<ChecklistItem> items, String id, String person, SceneLook look) {

@@ -3,11 +3,14 @@ package com.highlight.service.support;
 import com.highlight.ai.ClaudeStructuredCaller.CaptionedImage;
 import com.highlight.ai.ExtractionException;
 import com.highlight.ai.ExtractionResponse;
+import com.highlight.ai.FaceReview;
+import com.highlight.ai.FaceReviewClient;
 import com.highlight.ai.GeneratedImage;
 import com.highlight.ai.ImageGenerationClient.SourceImage;
 import com.highlight.ai.ImageGenerationException;
 import com.highlight.ai.PanelReview;
 import com.highlight.ai.PanelReview.Check;
+import com.highlight.ai.PanelReview.Head;
 import com.highlight.ai.PanelReview.Severity;
 import com.highlight.ai.PanelReviewClient;
 import com.highlight.ai.PanelReviewInput;
@@ -103,6 +106,9 @@ class PanelReviewLoopTest {
 	@Mock
 	private BookRepository bookRepository;
 
+	@Mock
+	private FaceReviewClient faceReviewClient;
+
 	private final List<DrawCall> drawCalls = new ArrayList<>();
 
 	@Test
@@ -126,7 +132,8 @@ class PanelReviewLoopTest {
 				new CaptionedImage("Image 3: the reference portrait of person A.", PORTRAIT.bytes(), "image/png")),
 				ComicPrompts.checklist(INPUT)), input.getValue());
 		var attempt = savedAttempts().getFirst();
-		assertEquals(List.of(IMAGE_ID, 1, AttemptAction.GENERATE, 100, false, "people: PASS\nperson-A-face: PASS [both: thin face]",
+		assertEquals(List.of(IMAGE_ID, 1, AttemptAction.GENERATE, 100, false, "people: PASS\nperson-A-face: PASS [both: thin face]"
+						+ "\nperson-A-face close-up: SKIPPED - no usable head in the panel",
 				DRAWING_COST, REVIEW_COST), List.of(attempt.getImageId(), attempt.getAttempt(), attempt.getAction(),
 				attempt.getScore(), attempt.getCritical(), attempt.getReview(), attempt.getImageCostUsd(),
 				attempt.getReviewCostUsd()));
@@ -163,7 +170,7 @@ class PanelReviewLoopTest {
 		var second = drawing("second");
 		var review = new PanelReview(List.of(new Check("person-A-face", " image 3: young;\npanel: old ",
 				false, Severity.CRITICAL, "another man"), new Check("person-A-outfit", "", false, Severity.MAJOR, " "),
-				new Check("room", " ", false, Severity.MINOR, "no stool")), " ");
+				new Check("room", " ", false, Severity.MINOR, "no stool")), List.of(), " ");
 		when(reviewClient.review(any(PanelReviewInput.class))).thenReturn(response(review), response(passing()));
 
 		// when
@@ -174,7 +181,7 @@ class PanelReviewLoopTest {
 		assertEquals(new DrawCall(ComicPrompts.withFixes(PROMPT, List.of("person-A-face: another man",
 				"person-A-outfit: not as described")), List.of(BACKGROUND, PORTRAIT)), drawCalls.get(1));
 		assertEquals("person-A-face: FAIL CRITICAL - another man [image 3: young; panel: old]\nperson-A-outfit: FAIL MAJOR\n"
-					 + "room: FAIL MINOR - no stool",
+					 + "room: FAIL MINOR - no stool\nperson-A-face close-up: SKIPPED - no usable head in the panel",
 				savedAttempts().getFirst().getReview());
 	}
 
@@ -253,6 +260,37 @@ class PanelReviewLoopTest {
 	}
 
 	@Test
+	void draw_faceChanged_redrawsToldTheDifferencesAndRecordsFaceReviewCost() {
+		// given
+		var panelHead = new Head("A", 1, 700, 200, 800, 350);
+		var portraitHead = new Head("A", 3, 300, 100, 400, 250);
+		var portrait = new SourceImage(HeadCropperTest.image(portraitHead), "image/png");
+		var first = new GeneratedImage(HeadCropperTest.image(panelHead), "image/png", 100, 1000);
+		var second = drawing("second");
+		var review = new PanelReview(passing().checks(), List.of(panelHead, portraitHead), "Add a candle");
+		when(reviewClient.review(any(PanelReviewInput.class))).thenReturn(response(review), response(passing()));
+		when(faceReviewClient.review(any(CaptionedImage.class), any(CaptionedImage.class)))
+				.thenReturn(new ExtractionResponse<>(new FaceReview(List.of("older", "longer nose"),
+						FaceReview.Verdict.DRIFTED), new TokenUsage(1500, 100)));
+		var request = new PanelReviewLoop.Request(IMAGE_ID, COMIC_ID, BOOK_ID, STYLE, INPUT, PROMPT,
+				List.of(BACKGROUND, portrait), MODEL, "comicId=100, panel=0");
+
+		// when
+		var actual = loop(BigDecimal.ZERO).draw(request, drawer(first, second));
+
+		// then
+		assertDrawn(second, 200, 2000, 100, 2, actual);
+		assertEquals(new DrawCall(ComicPrompts.withFixes(PROMPT, List.of("person-A-face: older, longer nose")),
+				List.of(BACKGROUND, portrait)), drawCalls.get(1));
+		var attempt = savedAttempts().getFirst();
+		assertEquals(List.of(75, "people: PASS\nperson-A-face: FAIL MAJOR - older, longer nose [close-ups of both heads]"
+								 + "\nperson-A-face close-up: DRIFTED - older, longer nose", new BigDecimal("0.012000")),
+				List.of(attempt.getScore(), attempt.getReview(), attempt.getReviewCostUsd()));
+		verify(comicRepository).addUsage(COMIC_ID, 1500, 100, new BigDecimal("0.004000"), BigDecimal.ZERO);
+		verify(bookRepository).addPortraitUsage(BOOK_ID, 1500, 100, new BigDecimal("0.004000"), BigDecimal.ZERO);
+	}
+
+	@Test
 	void draw_reviewFails_keepsDrawingUnreviewed() {
 		// given
 		var drawing = drawing("first");
@@ -315,7 +353,7 @@ class PanelReviewLoopTest {
 				new ComicProperties.Image(MODEL.name(), List.of(MODEL)),
 				new ComicProperties.ScriptReview(false, "claude-sonnet-5-5", "low", REVIEW_PRICING, 2),
 				new ComicProperties.Review(true, "claude-sonnet-5-5", "low", REVIEW_PRICING, 3, 80, budget));
-		return new PanelReviewLoop(reviewClient, attemptRepository, comicRepository, bookRepository,
+		return new PanelReviewLoop(reviewClient, new FaceChecker(faceReviewClient), attemptRepository, comicRepository, bookRepository,
 				new CostCalculator(anthropic), properties);
 	}
 
@@ -348,13 +386,13 @@ class PanelReviewLoopTest {
 
 	private static PanelReview passing() {
 		return new PanelReview(List.of(new Check("people", "", true, Severity.MINOR, ""),
-				new Check("person-A-face", "both: thin face", true, Severity.MINOR, "")), "");
+				new Check("person-A-face", "both: thin face", true, Severity.MINOR, "")), List.of(), "");
 	}
 
 	private static PanelReview failing(String repair, Severity... severities) {
 		return new PanelReview(Stream.of(severities)
 				.map(severity -> new Check("person-A-outfit", "", false, severity, "wears a coat"))
-				.toList(), repair);
+				.toList(), List.of(), repair);
 	}
 
 	private static ExtractionResponse<PanelReview> response(PanelReview review) {
