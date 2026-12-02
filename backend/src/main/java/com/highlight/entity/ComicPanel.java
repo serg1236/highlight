@@ -70,4 +70,10 @@ public class ComicPanel {
 	 * The background plate the panel is drawn with; null when no plate shows its view.
 	 */
 	private Long backgroundId;
+
+	/**
+	 * Narrator's passage of the book that leads into the panel, in the book's language; spoken in audio narration and
+	 * never lettered. Null when the dialog carries the panel.
+	 */
+	private String narration;
 }

@@ -31,6 +31,6 @@ public record WorldSynthesis(
 		@JsonPropertyDescription("At most 40 words for image prompts: period, place, clothing, architecture. "
 								 + "No character names, no plot, no art style")
 		String promptLine,
-		@JsonPropertyDescription("One entry per real place; every given location name in exactly one entry")
+		@JsonPropertyDescription("One entry per real place; every given location id in exactly one entry")
 		List<SynthesizedLocation> locations) {
 }

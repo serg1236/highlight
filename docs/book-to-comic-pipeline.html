@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Highlight · From book upload to comic</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+    .frame { max-width: 1320px; width: 100%; min-width: 0; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      margin-bottom: 2rem;
+    }
+    h2 {
+      font-family: var(--font-serif);
+      font-size: 1.35rem;
+      font-weight: 400;
+      margin: 0 0 0.25rem;
+    }
+    .lede { font-size: 0.85rem; color: var(--color-muted); margin-bottom: 1rem; max-width: 72ch; line-height: 1.5; }
+    section { margin-bottom: 2.5rem; }
+    svg { width: 100%; min-width: 1280px; display: block; }
+    table { border-collapse: collapse; width: 100%; font-size: 0.8rem; background: #ffffff;
+             border: 1px solid rgba(45,49,66,0.12); border-radius: 6px; overflow: hidden; }
+    th, td { text-align: left; padding: 0.55rem 0.8rem; border-bottom: 1px solid rgba(45,49,66,0.08); vertical-align: top; line-height: 1.45; }
+    th { font-family: var(--font-mono); font-size: 0.62rem; font-weight: 500; letter-spacing: 0.16em;
+          text-transform: uppercase; color: var(--color-muted); }
+    tr:last-child td { border-bottom: none; }
+    .mono { font-family: var(--font-mono); font-size: 0.74rem; white-space: nowrap; }
+    .env { color: var(--color-muted); white-space: normal; overflow-wrap: anywhere; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Swimlane · Highlight pipeline</p>
+    <h1>From book upload to comic</h1>
+
+    <section>
+      <h2>1 · Book ingestion</h2>
+      <p class="lede">Runs as one background job after upload. Both extraction passes return structured output; the character roster from the first pass is fed to every scene call.</p>
+      <div class="diagram-container">
+        <svg viewBox="0 0 1280 444" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="book-ingestion-title book-ingestion-desc">
+        <title id="book-ingestion-title">Book ingestion: upload to READY</title>
+        <desc id="book-ingestion-desc">A book upload is parsed, extracted by Claude Haiku in a character pass and a scene pass, merged and synthesized into a world, stored, and given base portraits drawn by Gemini Flash Image before it is READY.</desc>
+        <defs>
+        <marker id="book-ingestion-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+        <marker id="book-ingestion-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+        </defs>
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <text x="48" y="40" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">BOOK STATUS</text>
+        <path d="M 208,40 V 48 M 208,44 H 328 M 328,40 V 48" fill="none" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <text x="268" y="34" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">UPLOADED</text>
+        <path d="M 344,40 V 48 M 344,44 H 464 M 464,40 V 48" fill="none" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <text x="404" y="34" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">EXTRACTING_CHARACTERS</text>
+        <path d="M 488,40 V 48 M 488,44 H 992 M 992,40 V 48" fill="none" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <text x="740" y="34" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">EXTRACTING_SCENES</text>
+        <path d="M 1000,40 V 48 M 1000,44 H 1120 M 1120,40 V 48" fill="none" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <text x="1060" y="34" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">GENERATING_CHARACTERS</text>
+        <path d="M 1136,40 V 48 M 1136,44 H 1232 M 1232,40 V 48" fill="none" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <text x="1184" y="34" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">READY</text>
+        <text x="48" y="106" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">BACKEND</text>
+        <text x="48" y="120" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Spring Boot</text>
+        <rect x="40" y="160" width="1208" height="104" fill="rgba(45,49,66,0.025)"/>
+        <text x="48" y="210" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">CLAUDE HAIKU 5.5</text>
+        <text x="48" y="224" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">claude-haiku-5-5</text>
+        <text x="48" y="314" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">GEMINI FLASH IMAGE</text>
+        <text x="48" y="328" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">gemini-3.1-flash-image</text>
+        <line x1="40" y1="160" x2="1248" y2="160" stroke="rgba(45,49,66,0.10)" stroke-width="1"/>
+        <line x1="40" y1="264" x2="1248" y2="264" stroke="rgba(45,49,66,0.10)" stroke-width="1"/>
+        <line x1="40" y1="56" x2="1248" y2="56" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+        <line x1="40" y1="368" x2="1248" y2="368" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+        <line x1="192" y1="56" x2="192" y2="368" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+        <!-- Arrows (drawn before nodes) -->
+        <path d="M 328,108 H 396 Q 404,108 404,116 V 180" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#book-ingestion-arrow)"/>
+        <path d="M 464,212 H 488" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#book-ingestion-arrow)"/>
+        <path d="M 608,212 H 632" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#book-ingestion-arrow)"/>
+        <path d="M 752,212 H 776" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#book-ingestion-arrow)"/>
+        <path d="M 896,212 H 924 Q 932,212 932,204 V 140" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#book-ingestion-arrow)"/>
+        <path d="M 992,108 H 1052 Q 1060,108 1060,116 V 180" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#book-ingestion-arrow)"/>
+        <path d="M 1060,244 V 284" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#book-ingestion-arrow)"/>
+        <path d="M 1120,316 H 1176 Q 1184,316 1184,308 V 140" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#book-ingestion-arrow)"/>
+        <!-- Arrow labels -->
+        <rect x="412" y="144" width="62" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="443" y="153" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.12em">ASYNC JOB</text>
+        <rect x="1068" y="258" width="45" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="1090.5" y="267" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.12em">PROMPT</text>
+        <!-- Steps -->
+        <rect x="208" y="76" width="120" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="208" y="76" width="120" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="268" y="100" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Upload &amp; parse</text>
+        <text x="268" y="116" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">EPUB · FB2 · TXT</text>
+        <text x="268" y="128" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">text + chapters</text>
+        <rect x="344" y="180" width="120" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="344" y="180" width="120" height="64" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.45)" stroke-width="1"/>
+        <text x="404" y="204" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Character pass</text>
+        <text x="404" y="220" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">70k chunks · serial</text>
+        <text x="404" y="232" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">effort medium</text>
+        <rect x="488" y="180" width="120" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="488" y="180" width="120" height="64" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.45)" stroke-width="1"/>
+        <text x="548" y="204" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Scene pass</text>
+        <text x="548" y="220" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">20k, 4 in parallel</text>
+        <text x="548" y="232" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">effort low</text>
+        <rect x="632" y="180" width="120" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="632" y="180" width="120" height="64" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.45)" stroke-width="1"/>
+        <text x="692" y="204" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Merge characters</text>
+        <text x="692" y="220" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">cross-chunk dedupe</text>
+        <text x="692" y="232" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">effort medium</text>
+        <rect x="776" y="180" width="120" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="776" y="180" width="120" height="64" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.45)" stroke-width="1"/>
+        <text x="836" y="204" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Synthesize world</text>
+        <text x="836" y="220" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">setting + locations</text>
+        <text x="836" y="232" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">effort low</text>
+        <rect x="872" y="76" width="120" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="872" y="76" width="120" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="932" y="100" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Assemble &amp; store</text>
+        <text x="932" y="116" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">scenes, places</text>
+        <text x="932" y="128" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">PostgreSQL</text>
+        <rect x="1000" y="180" width="120" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="1000" y="180" width="120" height="64" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.45)" stroke-width="1"/>
+        <text x="1060" y="204" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Portrait prompt</text>
+        <text x="1060" y="220" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">top 8 · 2+ scenes</text>
+        <text x="1060" y="232" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">effort low</text>
+        <rect x="1000" y="284" width="120" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="1000" y="284" width="120" height="64" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.45)" stroke-width="1"/>
+        <text x="1060" y="308" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Base portrait</text>
+        <text x="1060" y="324" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">3:4 reference image</text>
+        <text x="1060" y="336" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">per character</text>
+        <rect x="1136" y="76" width="96" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="1136" y="76" width="96" height="64" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
+        <text x="1184" y="100" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Book READY</text>
+        <text x="1184" y="116" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">comics unlocked</text>
+        <!-- Legend -->
+        <line x1="40" y1="388" x2="1248" y2="388" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <text x="40" y="404" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">LEGEND</text>
+        <rect x="40" y="416" width="14" height="10" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="60" y="424" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Backend step</text>
+        <rect x="151" y="416" width="14" height="10" rx="2" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.45)" stroke-width="1"/>
+        <text x="171" y="424" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Model call</text>
+        <rect x="252" y="416" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="272" y="424" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Outcome</text>
+        <line x1="338" y1="421" x2="366" y2="421" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#book-ingestion-arrow)"/>
+        <text x="374" y="424" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Flow</text>
+        </svg>
+      </div>
+    </section>
+
+    <section>
+      <h2>2 · Comic generation</h2>
+      <p class="lede">Starts when a reader asks for a comic of a READY book. Backgrounds are drawn while missing portraits are generated; each panel is reviewed and kept, edited or redrawn, keeping the best-scored attempt.</p>
+      <div class="diagram-container">
+        <svg viewBox="0 0 1280 672" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="comic-generation-title comic-generation-desc">
+        <title id="comic-generation-title">Comic generation: request to READY</title>
+        <desc id="comic-generation-desc">A comic request picks a scene, Claude Sonnet writes the script and checks and repairs its dialog, Gemini Pro Image draws backgrounds, scene looks and panels, and Claude Sonnet reviews each panel and sends it back for an edit or redraw until it passes.</desc>
+        <defs>
+        <marker id="comic-generation-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+        <marker id="comic-generation-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+        </defs>
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <text x="48" y="40" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">COMIC STATUS</text>
+        <path d="M 208,40 V 48 M 208,44 H 464 M 464,40 V 48" fill="none" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <text x="336" y="34" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">PENDING</text>
+        <path d="M 488,40 V 48 M 488,44 H 608 M 608,40 V 48" fill="none" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <text x="548" y="34" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">SCRIPTING</text>
+        <path d="M 632,40 V 48 M 632,44 H 1040 M 1040,40 V 48" fill="none" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <text x="836" y="34" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">DRAWING_BACKGROUND</text>
+        <path d="M 1064,40 V 48 M 1064,44 H 1184 M 1184,40 V 48" fill="none" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <text x="1124" y="34" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">DRAWING_PANELS</text>
+        <text x="48" y="106" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">BACKEND</text>
+        <text x="48" y="120" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Spring Boot</text>
+        <rect x="40" y="160" width="1208" height="104" fill="rgba(45,49,66,0.025)"/>
+        <text x="48" y="210" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">CLAUDE HAIKU 5.5</text>
+        <text x="48" y="224" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">claude-haiku-5-5</text>
+        <text x="48" y="314" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">CLAUDE SONNET 5.5</text>
+        <text x="48" y="328" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">claude-sonnet-5-5</text>
+        <rect x="40" y="368" width="1208" height="104" fill="rgba(45,49,66,0.025)"/>
+        <text x="48" y="418" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">GEMINI FLASH IMAGE</text>
+        <text x="48" y="432" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">gemini-3.1-flash-image</text>
+        <text x="48" y="534" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">GEMINI PRO IMAGE</text>
+        <text x="48" y="548" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">gemini-3-pro-image</text>
+        <line x1="40" y1="160" x2="1248" y2="160" stroke="rgba(45,49,66,0.10)" stroke-width="1"/>
+        <line x1="40" y1="264" x2="1248" y2="264" stroke="rgba(45,49,66,0.10)" stroke-width="1"/>
+        <line x1="40" y1="368" x2="1248" y2="368" stroke="rgba(45,49,66,0.10)" stroke-width="1"/>
+        <line x1="40" y1="472" x2="1248" y2="472" stroke="rgba(45,49,66,0.10)" stroke-width="1"/>
+        <line x1="40" y1="56" x2="1248" y2="56" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+        <line x1="40" y1="600" x2="1248" y2="600" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+        <line x1="192" y1="56" x2="192" y2="600" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+        <!-- Arrows (drawn before nodes) -->
+        <path d="M 328,108 H 396 Q 404,108 404,116 V 180" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#comic-generation-arrow)"/>
+        <path d="M 268,140 V 308 Q 268,316 276,316 H 488" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#comic-generation-arrow)"/>
+        <path d="M 464,212 H 540 Q 548,212 548,220 V 284" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#comic-generation-arrow)"/>
+        <path d="M 608,304 H 828 Q 836,304 836,312 V 388" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#comic-generation-arrow)"/>
+        <path d="M 608,328 H 684 Q 692,328 692,336 V 492" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#comic-generation-arrow)"/>
+        <path d="M 896,420 H 972 Q 980,420 980,428 V 492" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#comic-generation-arrow)"/>
+        <path d="M 1040,524 H 1064" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#comic-generation-arrow)"/>
+        <path d="M 692,556 V 572 Q 692,580 700,580 H 1116 Q 1124,580 1124,572 V 556" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#comic-generation-arrow)"/>
+        <path d="M 1104,492 V 348" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#comic-generation-arrow)"/>
+        <path d="M 1144,348 V 492" fill="none" stroke="#bf4520" stroke-width="1.4" stroke-dasharray="5,4" marker-end="url(#comic-generation-arrow-accent)"/>
+        <path d="M 1124,284 V 140" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#comic-generation-arrow)"/>
+        <!-- Arrow labels -->
+        <rect x="412" y="144" width="62" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="443" y="153" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.12em">IF PROMPT</text>
+        <rect x="276" y="222" width="56" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="304" y="231" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.12em">SCENE ID</text>
+        <rect x="988" y="450" width="62" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="1019" y="459" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.12em">REFERENCE</text>
+        <rect x="1152" y="414" width="85" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="1194.5" y="423" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.12em">EDIT / REDRAW</text>
+        <!-- Steps -->
+        <rect x="208" y="76" width="120" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="208" y="76" width="120" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="268" y="100" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Request comic</text>
+        <text x="268" y="116" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">scene or prompt</text>
+        <text x="268" y="128" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">background job</text>
+        <rect x="344" y="180" width="120" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="344" y="180" width="120" height="64" rx="6" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.40)" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="404" y="204" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Select scene</text>
+        <text x="404" y="220" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">prompt to scene</text>
+        <text x="404" y="232" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">effort medium</text>
+        <rect x="488" y="284" width="120" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="488" y="284" width="120" height="64" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.45)" stroke-width="1"/>
+        <text x="548" y="308" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Write script</text>
+        <text x="548" y="324" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">plan + dialog check</text>
+        <text x="548" y="336" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">effort high</text>
+        <rect x="632" y="492" width="120" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="632" y="492" width="120" height="64" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.45)" stroke-width="1"/>
+        <text x="692" y="516" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Backgrounds</text>
+        <text x="692" y="532" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">up to 4 plates</text>
+        <text x="692" y="544" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">per place &amp; side</text>
+        <rect x="776" y="388" width="120" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="776" y="388" width="120" height="64" rx="6" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.40)" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="836" y="412" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Base portraits</text>
+        <text x="836" y="428" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">only if missing</text>
+        <text x="836" y="440" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Haiku describes</text>
+        <rect x="920" y="492" width="120" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="920" y="492" width="120" height="64" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.45)" stroke-width="1"/>
+        <text x="980" y="516" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Scene looks</text>
+        <text x="980" y="532" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">costume edits</text>
+        <text x="980" y="544" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">of base portraits</text>
+        <rect x="1064" y="492" width="120" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="1064" y="492" width="120" height="64" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
+        <text x="1124" y="516" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Draw panels</text>
+        <text x="1124" y="532" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">anchors first</text>
+        <text x="1124" y="544" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">bg + looks as refs</text>
+        <rect x="1064" y="284" width="120" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="1064" y="284" width="120" height="64" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.45)" stroke-width="1"/>
+        <text x="1124" y="308" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Review panel</text>
+        <text x="1124" y="324" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">vision · 0-100</text>
+        <text x="1124" y="336" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">pass 80 · 3 tries</text>
+        <rect x="1076" y="76" width="96" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="1076" y="76" width="96" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="1124" y="100" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Comic READY</text>
+        <text x="1124" y="116" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">all panels done</text>
+        <!-- Legend -->
+        <line x1="40" y1="616" x2="1248" y2="616" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <text x="40" y="632" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">LEGEND</text>
+        <rect x="40" y="644" width="14" height="10" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="60" y="652" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Backend step</text>
+        <rect x="151" y="644" width="14" height="10" rx="2" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.45)" stroke-width="1"/>
+        <text x="171" y="652" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Model call</text>
+        <rect x="252" y="644" width="14" height="10" rx="2" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.40)" stroke-dasharray="4,3" stroke-width="1"/>
+        <text x="272" y="652" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Conditional step</text>
+        <rect x="382" y="644" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="402" y="652" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Focal step</text>
+        <line x1="483" y1="649" x2="511" y2="649" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#comic-generation-arrow)"/>
+        <text x="519" y="652" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Flow</text>
+        <line x1="571" y1="649" x2="599" y2="649" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#comic-generation-arrow)"/>
+        <text x="607" y="652" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Conditional path</text>
+        <line x1="717" y1="649" x2="745" y2="649" stroke="#bf4520" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#comic-generation-arrow-accent)"/>
+        <text x="753" y="652" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Repair loop</text>
+        </svg>
+      </div>
+    </section>
+
+    <section>
+      <h2>Models</h2>
+      <p class="lede">Defaults from <span class="mono">backend/src/main/resources/application.yml</span>; each can be overridden by the environment variable shown.</p>
+      <table>
+        <thead><tr><th>Model</th><th>Used for</th><th>Env var</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">claude-haiku-5-5</td><td>Character pass, scene pass, character merge, world synthesis, portrait prompts, scene selection</td><td class="mono env">ANTHROPIC_MODEL</td></tr>
+          <tr><td class="mono">claude-sonnet-5-5</td><td>Comic script and its repairs (effort high), script review (effort medium) and panel review with vision (effort medium); refused requests fall back server-side</td><td class="mono env">ANTHROPIC_COMIC_MODEL · ANTHROPIC_COMIC_SCRIPT_REVIEW_MODEL · ANTHROPIC_COMIC_REVIEW_MODEL</td></tr>
+          <tr><td class="mono">gemini-3.1-flash-image</td><td>Base portraits and portrait edits</td><td class="mono env">GEMINI_IMAGE_MODEL</td></tr>
+          <tr><td class="mono">gemini-3-pro-image</td><td>Comic backgrounds, scene looks, panels and panel edits (a redraw may pick Flash instead)</td><td class="mono env">GEMINI_COMIC_IMAGE_MODEL</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+</body>
+</html>

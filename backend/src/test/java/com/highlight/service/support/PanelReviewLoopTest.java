@@ -27,6 +27,9 @@ import com.highlight.service.support.ComicPrompts.Figure;
 import com.highlight.service.support.ComicPrompts.PanelInput;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -36,8 +39,10 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -104,13 +109,13 @@ class PanelReviewLoopTest {
 	void draw_acceptedFirstTime_keepsItAndRecordsAttemptAndReviewCost() {
 		// given
 		var drawing = drawing("first");
-		when(reviewClient.review(any(PanelReviewInput.class))).thenReturn(response(review(90, "")));
+		when(reviewClient.review(any(PanelReviewInput.class))).thenReturn(response(passing()));
 
 		// when
 		var actual = loop(BigDecimal.ZERO).draw(REQUEST, drawer(drawing));
 
 		// then
-		assertDrawn(drawing, 100, 1000, 90, 1, actual);
+		assertDrawn(drawing, 100, 1000, 100, 1, actual);
 		assertEquals(List.of(new DrawCall(PROMPT, List.of(BACKGROUND, PORTRAIT))), drawCalls);
 		var input = ArgumentCaptor.forClass(PanelReviewInput.class);
 		verify(reviewClient).review(input.capture());
@@ -121,7 +126,7 @@ class PanelReviewLoopTest {
 				new CaptionedImage("Image 3: the reference portrait of person A.", PORTRAIT.bytes(), "image/png")),
 				ComicPrompts.checklist(INPUT)), input.getValue());
 		var attempt = savedAttempts().getFirst();
-		assertEquals(List.of(IMAGE_ID, 1, AttemptAction.GENERATE, 90, false, "people: PASS\nperson-A: PASS",
+		assertEquals(List.of(IMAGE_ID, 1, AttemptAction.GENERATE, 100, false, "people: PASS\nperson-A-face: PASS [both: thin face]",
 				DRAWING_COST, REVIEW_COST), List.of(attempt.getImageId(), attempt.getAttempt(), attempt.getAction(),
 				attempt.getScore(), attempt.getCritical(), attempt.getReview(), attempt.getImageCostUsd(),
 				attempt.getReviewCostUsd()));
@@ -136,14 +141,14 @@ class PanelReviewLoopTest {
 		var first = drawing("first");
 		var second = drawing("second");
 		when(reviewClient.review(any(PanelReviewInput.class))).thenReturn(
-				response(failing(50, Severity.CRITICAL, "wears a coat", "Replace the coat with a nightshirt")),
-				response(review(85, "")));
+				response(failing("Replace the coat with a nightshirt", Severity.CRITICAL)),
+				response(failing("", Severity.MINOR)));
 
 		// when
 		var actual = loop(BigDecimal.ZERO).draw(REQUEST, drawer(first, second));
 
 		// then
-		assertDrawn(second, 200, 2000, 85, 2, actual);
+		assertDrawn(second, 200, 2000, 95, 2, actual);
 		assertEquals(new DrawCall(ComicPrompts.repair(STYLE, "Replace the coat with a nightshirt"),
 				List.of(new SourceImage(first.bytes(), "image/jpeg"), BACKGROUND, PORTRAIT)), drawCalls.get(1));
 		assertEquals(List.of(AttemptAction.GENERATE, AttemptAction.EDIT),
@@ -156,19 +161,20 @@ class PanelReviewLoopTest {
 		// given
 		var first = drawing("first");
 		var second = drawing("second");
-		var review = new PanelReview(List.of(new Check("people", false, Severity.CRITICAL, "two men"),
-				new Check("person-A", false, Severity.MAJOR, " "),
-				new Check("frame", false, Severity.MINOR, "thin border")), 30, " ");
-		when(reviewClient.review(any(PanelReviewInput.class))).thenReturn(response(review), response(review(95, "")));
+		var review = new PanelReview(List.of(new Check("person-A-face", " image 3: young;\npanel: old ",
+				false, Severity.CRITICAL, "another man"), new Check("person-A-outfit", "", false, Severity.MAJOR, " "),
+				new Check("room", " ", false, Severity.MINOR, "no stool")), " ");
+		when(reviewClient.review(any(PanelReviewInput.class))).thenReturn(response(review), response(passing()));
 
 		// when
 		var actual = loop(BigDecimal.ZERO).draw(REQUEST, drawer(first, second));
 
 		// then
-		assertDrawn(second, 200, 2000, 95, 2, actual);
-		assertEquals(new DrawCall(ComicPrompts.withFixes(PROMPT, List.of("people: two men",
-				"person-A: not as described")), List.of(BACKGROUND, PORTRAIT)), drawCalls.get(1));
-		assertEquals("people: FAIL CRITICAL - two men\nperson-A: FAIL MAJOR\nframe: FAIL MINOR - thin border",
+		assertDrawn(second, 200, 2000, 100, 2, actual);
+		assertEquals(new DrawCall(ComicPrompts.withFixes(PROMPT, List.of("person-A-face: another man",
+				"person-A-outfit: not as described")), List.of(BACKGROUND, PORTRAIT)), drawCalls.get(1));
+		assertEquals("person-A-face: FAIL CRITICAL - another man [image 3: young; panel: old]\nperson-A-outfit: FAIL MAJOR\n"
+					 + "room: FAIL MINOR - no stool",
 				savedAttempts().getFirst().getReview());
 	}
 
@@ -179,16 +185,71 @@ class PanelReviewLoopTest {
 		var second = drawing("second");
 		var third = drawing("third");
 		when(reviewClient.review(any(PanelReviewInput.class))).thenReturn(
-				response(failing(70, Severity.CRITICAL, "extra person", "")),
-				response(failing(60, Severity.MAJOR, "no candle", "")),
-				response(failing(75, Severity.CRITICAL, "text in the sky", "")));
+				response(failing("", Severity.CRITICAL)),
+				response(failing("", Severity.MAJOR, Severity.MAJOR, Severity.MAJOR)),
+				response(failing("", Severity.CRITICAL)));
 
 		// when
 		var actual = loop(BigDecimal.ZERO).draw(REQUEST, drawer(first, second, third));
 
 		// then
-		assertDrawn(second, 300, 3000, 60, 3, actual);
+		assertDrawn(second, 300, 3000, 25, 3, actual);
 		assertEquals(3, drawCalls.size());
+	}
+
+	@Test
+	void draw_everyDrawingScoresZero_keepsTheOneWithTheSmallestPenalty() {
+		// given
+		var first = drawing("first");
+		var second = drawing("second");
+		var third = drawing("third");
+		when(reviewClient.review(any(PanelReviewInput.class))).thenReturn(
+				response(failing("", Severity.CRITICAL, Severity.CRITICAL, Severity.CRITICAL)),
+				response(failing("", Severity.CRITICAL, Severity.CRITICAL)),
+				response(failing("", Severity.CRITICAL, Severity.CRITICAL, Severity.MAJOR)));
+
+		// when
+		var actual = loop(BigDecimal.ZERO).draw(REQUEST, drawer(first, second, third));
+
+		// then
+		assertDrawn(second, 300, 3000, 0, 3, actual);
+	}
+
+	@ParameterizedTest
+	@MethodSource("acceptance")
+	void draw_acceptScore80_acceptsUpToFourMinorFailures(List<Severity> failures, int expectedDrawings) {
+		// given
+		when(reviewClient.review(any(PanelReviewInput.class)))
+				.thenReturn(response(failing("", failures.toArray(Severity[]::new))), response(passing()));
+
+		// when
+		loop(BigDecimal.ZERO).draw(REQUEST, drawer(drawing("first"), drawing("second")));
+
+		// then
+		assertEquals(expectedDrawings, drawCalls.size());
+	}
+
+	static Stream<Arguments> acceptance() {
+		return Stream.of(
+				Arguments.of(Collections.nCopies(4, Severity.MINOR), 1),
+				Arguments.of(Collections.nCopies(5, Severity.MINOR), 2),
+				Arguments.of(List.of(Severity.MAJOR), 2),
+				Arguments.of(List.of(Severity.CRITICAL), 2));
+	}
+
+	@Test
+	void draw_laterReviewFails_keepsReviewedDrawingEvenWithPenaltyAboveHundred() {
+		// given
+		var first = drawing("first");
+		when(reviewClient.review(any(PanelReviewInput.class)))
+				.thenReturn(response(failing("", Severity.CRITICAL, Severity.CRITICAL, Severity.CRITICAL)))
+				.thenThrow(new ExtractionException("refused"));
+
+		// when
+		var actual = loop(BigDecimal.ZERO).draw(REQUEST, drawer(first, drawing("second")));
+
+		// then
+		assertDrawn(first, 200, 2000, 0, 2, actual);
 	}
 
 	@Test
@@ -213,7 +274,7 @@ class PanelReviewLoopTest {
 		// given
 		var drawing = drawing("first");
 		when(reviewClient.review(any(PanelReviewInput.class)))
-				.thenReturn(response(failing(40, Severity.CRITICAL, "wrong man", "")));
+				.thenReturn(response(failing("", Severity.CRITICAL)));
 		when(comicRepository.findById(COMIC_ID)).thenReturn(Optional.of(Comic.builder().id(COMIC_ID)
 				.imageCostUsd(new BigDecimal("0.04")).build()));
 
@@ -221,7 +282,7 @@ class PanelReviewLoopTest {
 		var actual = loop(new BigDecimal("0.05")).draw(REQUEST, drawer(drawing));
 
 		// then
-		assertDrawn(drawing, 100, 1000, 40, 1, actual);
+		assertDrawn(drawing, 100, 1000, 50, 1, actual);
 		assertEquals(1, drawCalls.size());
 	}
 
@@ -230,7 +291,7 @@ class PanelReviewLoopTest {
 		// given
 		var first = drawing("first");
 		when(reviewClient.review(any(PanelReviewInput.class)))
-				.thenReturn(response(failing(50, Severity.CRITICAL, "wears a coat", "Replace the coat")));
+				.thenReturn(response(failing("Replace the coat", Severity.CRITICAL)));
 		PanelReviewLoop.PanelDrawer drawer = (prompt, references) -> {
 			drawCalls.add(new DrawCall(prompt, references));
 			if (drawCalls.size() > 1) {
@@ -252,6 +313,7 @@ class PanelReviewLoopTest {
 				new AnthropicProperties.Effort("medium", "low"), Duration.ofMinutes(1), 0, REVIEW_PRICING);
 		var properties = new ComicProperties("claude-sonnet-5-5", "medium", "medium", REVIEW_PRICING, 1500, 1, 4,
 				new ComicProperties.Image(MODEL.name(), List.of(MODEL)),
+				new ComicProperties.ScriptReview(false, "claude-sonnet-5-5", "low", REVIEW_PRICING, 2),
 				new ComicProperties.Review(true, "claude-sonnet-5-5", "low", REVIEW_PRICING, 3, 80, budget));
 		return new PanelReviewLoop(reviewClient, attemptRepository, comicRepository, bookRepository,
 				new CostCalculator(anthropic), properties);
@@ -284,14 +346,15 @@ class PanelReviewLoopTest {
 		return new GeneratedImage(name.getBytes(StandardCharsets.UTF_8), "image/jpeg", 100, 1000);
 	}
 
-	private static PanelReview review(int score, String repair) {
-		return new PanelReview(List.of(new Check("people", true, Severity.MINOR, ""),
-				new Check("person-A", true, Severity.MINOR, "")), score, repair);
+	private static PanelReview passing() {
+		return new PanelReview(List.of(new Check("people", "", true, Severity.MINOR, ""),
+				new Check("person-A-face", "both: thin face", true, Severity.MINOR, "")), "");
 	}
 
-	private static PanelReview failing(int score, Severity severity, String note, String repair) {
-		return new PanelReview(List.of(new Check("people", true, Severity.MINOR, ""),
-				new Check("person-A", false, severity, note)), score, repair);
+	private static PanelReview failing(String repair, Severity... severities) {
+		return new PanelReview(Stream.of(severities)
+				.map(severity -> new Check("person-A-outfit", "", false, severity, "wears a coat"))
+				.toList(), repair);
 	}
 
 	private static ExtractionResponse<PanelReview> response(PanelReview review) {

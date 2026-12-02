@@ -69,8 +69,20 @@ class FileSystemImageStorageTest {
 	}
 
 	@ParameterizedTest
+	@ValueSource(strings = {"comic_5_p0_n", "comic_5_p3_l0", "comic_5_p3_l12", "char_7_voice_0a1b2c3d"})
+	void store_narrationClip_writesMp3(String baseName) {
+		// when
+		var fileName = storage.store(3L, baseName, IMAGE, "audio/mpeg");
+
+		// then
+		assertEquals(baseName + ".mp3", fileName);
+		assertArrayEquals(IMAGE, storage.read(3L, fileName));
+	}
+
+	@ParameterizedTest
 	@ValueSource(strings = {"comic_5", "../comic_5_bg", "comic_x_bg", "panel_1", "comic_5_look_x", "comic_5_look_",
-			"comic_5_bg_0", "comic_5_bg_0_up", "comic_5_bg_x_left", "comic_5_bg_0_LEFT"})
+			"comic_5_bg_0", "comic_5_bg_0_up", "comic_5_bg_x_left", "comic_5_bg_0_LEFT", "comic_5_p0_l",
+			"comic_5_p0_x1", "comic_5_n", "char_7_voice_", "char_7_voice_0A1B2C3D", "char_7_voice_0a1b2c3d4"})
 	void store_invalidBaseName_shouldThrowException(String baseName) {
 		assertThrows(IllegalArgumentException.class, () -> storage.store(3L, baseName, IMAGE, "image/png"));
 	}
@@ -81,6 +93,8 @@ class FileSystemImageStorageTest {
 		var background = storage.store(3L, "comic_5_bg", IMAGE, "image/png");
 		var panel = storage.store(3L, "comic_5_p0_v1", IMAGE, "image/png");
 		var look = storage.store(3L, "comic_5_look_311", IMAGE, "image/png");
+		var narration = storage.store(3L, "comic_5_p0_n", IMAGE, "audio/mpeg");
+		var line = storage.store(3L, "comic_5_p0_l1", IMAGE, "audio/mpeg");
 		var otherComic = storage.store(3L, "comic_51_p0_v1", IMAGE, "image/png");
 		var portrait = storage.store(3L, 7L, 1, 0, IMAGE, "image/png");
 
@@ -92,6 +106,8 @@ class FileSystemImageStorageTest {
 		assertFalse(Files.exists(bookFolder.resolve(background)));
 		assertFalse(Files.exists(bookFolder.resolve(panel)));
 		assertFalse(Files.exists(bookFolder.resolve(look)));
+		assertFalse(Files.exists(bookFolder.resolve(narration)));
+		assertFalse(Files.exists(bookFolder.resolve(line)));
 		assertTrue(Files.exists(bookFolder.resolve(otherComic)));
 		assertTrue(Files.exists(bookFolder.resolve(portrait)));
 	}

@@ -34,7 +34,7 @@ public class ComicPanelAttempt {
 	private AttemptAction action;
 
 	/**
-	 * The review's score, 0-100; null when the review failed.
+	 * The score computed from the failed checks, 0-100; null when the review failed.
 	 */
 	private Integer score;
 
@@ -44,7 +44,8 @@ public class ComicPanelAttempt {
 	private Boolean critical;
 
 	/**
-	 * One line per checklist item, e.g. "person-A: FAIL CRITICAL - wears a long coat".
+	 * One line per checklist item with what the review compared, e.g. "person-A-outfit: FAIL CRITICAL - wears a long
+	 * coat [image 3: white nightshirt; panel: long dark coat]".
 	 */
 	private String review;
 

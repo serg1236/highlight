@@ -15,9 +15,12 @@ import java.util.stream.Stream;
  * end quotes in the book text, never from the model:
  * <ul>
  * <li>A scene whose start quote cannot be found keeps no offsets.</li>
+ * <li>Non-narrative entries are not stored; they only bound the scenes around them.</li>
  * <li>A scene ends where its end quote ends; otherwise, or when that lies past the next located scene start,
  * at the next located scene start; otherwise at the end of the chunk.</li>
- * <li>A first scene marked {@code continuesPrevious} extends the last scene of the previous chunk.</li>
+ * <li>A first scene marked {@code continuesPrevious} extends the last scene of the previous chunk, also into a new
+ * chapter. It stays its own scene when the previous chunk reported none, or when more than
+ * {@value #MAX_CONTINUATION_GAP} characters lie between them, so text the model skipped never joins a scene.</li>
  * </ul>
  * Characters are matched by canonical name or alias, case-insensitively. Names matching no character, or more
  * than one, are skipped.
@@ -27,24 +30,31 @@ import java.util.stream.Stream;
 @RequiredArgsConstructor
 public class SceneAssembler {
 
-	private final QuoteLocator quoteLocator;
+	private static final int MAX_CONTINUATION_GAP = 2000;
+
+	private final SceneLocator sceneLocator;
 
 	public List<BookScene> assemble(Long bookId, String text, List<BookChapter> chapters,
 									List<ChunkSceneBatch> batches, List<BookCharacter> characters, MergedLocations locations) {
 		var names = CharacterNameIndex.of(characters, character -> Stream.concat(
 				Stream.of(character.getCanonicalName()), character.getAliases().stream().map(CharacterAlias::getAlias)));
 		var scenes = new ArrayList<BookScene>();
+		var previousBatchHasScenes = false;
 		for (var batch : batches) {
-			var starts = locateStarts(text, batch);
-			for (var i = 0; i < batch.scenes().size(); i++) {
-				var extracted = batch.scenes().get(i);
-				if (i == 0 && extracted.continuesPrevious() && !scenes.isEmpty()) {
-					var end = endOf(text, batch, starts, i, batch.chunk().startOffset());
-					extend(scenes.getLast(), extracted, end, names, locations);
+			var locatedScenes = sceneLocator.locate(text, batch.chunk(), batch.scenes());
+			for (var i = 0; i < locatedScenes.size(); i++) {
+				var located = locatedScenes.get(i);
+				var extracted = located.scene();
+				if (!extracted.narrative()) {
 					continue;
 				}
-				var start = starts.get(i);
-				var end = start.isPresent() ? endOf(text, batch, starts, i, start.get().start()) : null;
+				if (i == 0 && extracted.continuesPrevious() && previousBatchHasScenes
+					&& adjoins(scenes.getLast(), startOf(batch, located))) {
+					extend(scenes.getLast(), extracted, located.end(), names, locations);
+					continue;
+				}
+				var start = located.start();
+				var end = start.isPresent() ? located.end() : null;
 				var scene = BookScene.builder()
 						.bookId(bookId)
 						.sceneIndex(scenes.size())
@@ -67,38 +77,27 @@ public class SceneAssembler {
 				addPresences(scene, extracted.characters(), names);
 				scenes.add(scene);
 			}
+			previousBatchHasScenes = batch.scenes().stream().anyMatch(ExtractedScene::narrative);
 		}
 		return scenes;
 	}
 
-	private List<Optional<TextSpan>> locateStarts(String text, ChunkSceneBatch batch) {
-		var chunk = batch.chunk();
-		var cursor = chunk.startOffset();
-		var starts = new ArrayList<Optional<TextSpan>>();
-		for (var scene : batch.scenes()) {
-			var span = quoteLocator.locate(text, cursor, chunk.endOffset(), scene.startQuote());
-			if (span.isPresent()) {
-				cursor = span.get().end();
-			}
-			starts.add(span);
-		}
-		return starts;
+	private static int startOf(ChunkSceneBatch batch, LocatedScene located) {
+		return located.start().map(TextSpan::start).orElse(batch.chunk().startOffset());
 	}
 
-	private int endOf(String text, ChunkSceneBatch batch, List<Optional<TextSpan>> starts, int sceneIndex,
-					  int searchFrom) {
-		var chunkEnd = batch.chunk().endOffset();
-		var nextStart = starts.stream()
-				.skip(sceneIndex + 1L)
-				.flatMap(Optional::stream)
-				.map(TextSpan::start)
-				.findFirst();
-		var located = quoteLocator.locate(text, searchFrom, chunkEnd, batch.scenes().get(sceneIndex).endQuote())
-				.map(TextSpan::end);
-		if (located.isPresent() && (nextStart.isEmpty() || located.get() <= nextStart.get())) {
-			return located.get();
+	/**
+	 * Whether a continuation starting at {@code continuationStart} can join the scene; a scene without offsets has no
+	 * gap to check.
+	 */
+	private static boolean adjoins(BookScene scene, int continuationStart) {
+		if (scene.getEndOffset() == null || continuationStart - scene.getEndOffset() <= MAX_CONTINUATION_GAP) {
+			return true;
 		}
-		return nextStart.orElse(chunkEnd);
+		log.warn("Scene continuation too far from its scene, kept on its own: bookId={}, scene={}, sceneEnd={}, "
+				 + "continuationStart={}", scene.getBookId(), scene.getSceneIndex(), scene.getEndOffset(),
+				continuationStart);
+		return false;
 	}
 
 	private static void extend(BookScene scene, ExtractedScene continuation, int end,

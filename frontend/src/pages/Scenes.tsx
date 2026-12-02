@@ -4,6 +4,7 @@ import { Icon } from '../art/Art';
 import { useCharacters, useComics, useCreateComic, useScenes } from '../api/hooks';
 import type { Scene } from '../api/types';
 import { useBookContext } from '../components/BookLayout';
+import { CreateAnotherSheet } from '../components/CreateAnotherSheet';
 import { ErrorLine, Loading, Note, Porthole, Tag } from '../components/ui';
 import { percentIn, TIME_OF_DAY } from '../lib/format';
 import { errorMessage } from '../lib/status';
@@ -38,8 +39,10 @@ export default function Scenes() {
 	const comics = useComics(book.id);
 	const create = useCreateComic(book.id);
 	const navigate = useNavigate();
+	const [anotherOf, setAnotherOf] = useState<number | null>(null);
+	const openComic = (comicId: number) => navigate(`../comics/${comicId}`, { relative: 'path' });
 	const makeComic = (sceneId: number) =>
-		create.mutate({ sceneId }, { onSuccess: (res) => navigate(`../comics/${res.comic.id}`, { relative: 'path' }) });
+		create.mutate({ sceneId }, { onSuccess: (res) => openComic(res.comic.id) });
 
 	const portraits = useMemo(() => new Map((characters.data ?? []).map((c) => [c.id, c.portraitId])), [characters.data]);
 	const comicByScene = useMemo(() => {
@@ -90,7 +93,10 @@ export default function Scenes() {
 								{s.characters.length > 0 && <div style={{ marginTop: 10 }}><SceneCast scene={s} portraits={portraits} /></div>}
 							</div>
 							{comicId ? (
-								<Link className="btn btn--sm" to={`../comics/${comicId}`}>Open comic</Link>
+								<div className="scene__actions">
+									<Link className="btn btn--sm" to={`../comics/${comicId}`}>Open comic</Link>
+									{located && <button className="btn btn--ghost btn--sm" onClick={() => setAnotherOf(s.id)}><Icon name="plus" />Create another</button>}
+								</div>
 							) : located ? (
 								<button className="btn btn--sm" onClick={() => makeComic(s.id)} disabled={create.isPending}>
 									{create.isPending && create.variables?.sceneId === s.id ? 'Starting…' : 'Make comic'}
@@ -102,6 +108,9 @@ export default function Scenes() {
 					);
 				})}
 			</div>
+			{anotherOf != null && (
+				<CreateAnotherSheet bookId={book.id} sceneId={anotherOf} onCreated={openComic} onClose={() => setAnotherOf(null)} />
+			)}
 			{scenes.data && list.length === 0 && <p className="soft">No scene matches.</p>}
 		</>
 	);

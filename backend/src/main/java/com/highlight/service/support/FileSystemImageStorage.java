@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * Keeps images in {@code <root>/book<bookId>/}. Files are written to a temporary file first and then moved into
+ * Keeps images, and the audio clips of comic narration, in {@code <root>/book<bookId>/}. Files are written to a temporary file first and then moved into
  * place, so readers never see a partial image. File names are built here and checked before every read, so a path
  * from outside can never point elsewhere.
  */
@@ -25,15 +25,17 @@ public class FileSystemImageStorage implements ImageStorage {
 	private static final Map<String, String> EXTENSIONS = Map.of(
 			"image/png", "png",
 			"image/jpeg", "jpg",
-			"image/webp", "webp");
+			"image/webp", "webp",
+			"audio/mpeg", "mp3");
 
 	private static final String BASE_NAMES = "char_\\d+_\\d+_\\d+|comic_\\d+_bg"
 											 + "|comic_\\d+_bg_\\d+_(back|front|left|right)"
-											 + "|comic_\\d+_p\\d+_v\\d+|comic_\\d+_look_\\d+";
+											 + "|comic_\\d+_p\\d+_v\\d+|comic_\\d+_look_\\d+"
+											 + "|comic_\\d+_p\\d+_(n|l\\d+)|char_\\d+_voice_[0-9a-f]{8}";
 
 	private static final Pattern BASE_NAME = Pattern.compile(BASE_NAMES);
 
-	private static final Pattern FILE_NAME = Pattern.compile("(" + BASE_NAMES + ")\\.(png|jpg|webp)");
+	private static final Pattern FILE_NAME = Pattern.compile("(" + BASE_NAMES + ")\\.(png|jpg|webp|mp3)");
 
 	private final Path root;
 

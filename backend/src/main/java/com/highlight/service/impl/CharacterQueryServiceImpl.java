@@ -12,6 +12,7 @@ import com.highlight.repository.CharacterPortraitRepository;
 import com.highlight.service.CharacterQueryService;
 import com.highlight.service.support.CharacterStates;
 import com.highlight.service.support.SceneBoundaries;
+import com.highlight.voice.service.support.CharacterVoices;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -100,6 +101,7 @@ public class CharacterQueryServiceImpl implements CharacterQueryService {
 								Comparator.nullsLast(Comparator.naturalOrder())))
 						.map(CharacterQueryServiceImpl::toDto)
 						.toList())
+				.voice(CharacterVoices.toDto(character))
 				.build();
 	}
 

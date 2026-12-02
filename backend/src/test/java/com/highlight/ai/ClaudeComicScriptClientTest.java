@@ -20,6 +20,10 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -38,7 +42,8 @@ class ClaudeComicScriptClientTest {
 	private static final String PANEL = """
 			{"shot":"%s","aspect":"WIDE","location":%s,"characters":[{"name":"Darcy","pose":"stands stiffly",\
 			"looks":""}],"composition":"[A] by the window","extras":"","dialog":[{"speaker":"Darcy",\
-			"quote":"She is tolerable."}],"sourceQuote":"He looked at her.","cameraFacing":"BACK"}""";
+			"quote":"She is tolerable.","delivery":"coldly"}],"sourceQuote":"He looked at her.","cameraFacing":"BACK",\
+			"narration":"He looked at her."}""";
 
 	private static final String LOCATIONS = """
 			"locations":[{"name":"ballroom","description":"an empty ballroom","roomLayout":["window: left wall"]}]""";
@@ -53,6 +58,9 @@ class ClaudeComicScriptClientTest {
 
 	private static final AnthropicProperties.Pricing PRICING = new AnthropicProperties.Pricing(BigDecimal.ONE,
 			BigDecimal.ONE, 100_000, BigDecimal.ONE, BigDecimal.ONE);
+
+	private static final ComicProperties.ScriptReview SCRIPT_REVIEW = new ComicProperties.ScriptReview(false, "claude-sonnet-5-5", "low",
+			PRICING, 2);
 
 	private static final ComicProperties.Review REVIEW = new ComicProperties.Review(false, "claude-sonnet-5-5", "low",
 			PRICING, 3, 80, BigDecimal.ZERO);
@@ -74,8 +82,10 @@ class ClaudeComicScriptClientTest {
 				.build();
 		var properties = new AnthropicProperties("test-key", server.baseUrl(), "claude-haiku-5-5", 32000,
 				new AnthropicProperties.Effort("medium", "low"), Duration.ofSeconds(30), 0, PRICING);
-		var comicProperties = new ComicProperties(SCRIPT_MODEL, "medium", "medium", PRICING, 1500, 1, 4, IMAGE, REVIEW);
-		client = new ClaudeComicScriptClient(new ClaudeStructuredCaller(anthropicClient, properties), comicProperties);
+		var comicProperties = new ComicProperties(SCRIPT_MODEL, "medium", "medium", PRICING, 1500, 1, 4, IMAGE, SCRIPT_REVIEW,
+				REVIEW);
+		client = new ClaudeComicScriptClient(new ClaudeStructuredCaller(anthropicClient, properties), comicProperties,
+				JsonMapper.builder().build());
 	}
 
 	@AfterEach
@@ -89,9 +99,9 @@ class ClaudeComicScriptClientTest {
 		// given
 		stubMessage("end_turn", script(2));
 		var figure = new ComicScript.Figure("Darcy", "stands stiffly", "");
-		var line = new ComicScript.Line("Darcy", "She is tolerable.");
+		var line = new ComicScript.Line("Darcy", "She is tolerable.", "coldly");
 		var panel = new ComicScript.Panel(PanelShot.ESTABLISHING, PanelAspect.WIDE, 0, List.of(figure),
-				"[A] by the window", "", List.of(line), "He looked at her.", CameraFacing.BACK);
+				"[A] by the window", "", List.of(line), "He looked at her.", CameraFacing.BACK, "He looked at her.");
 		var look = new ComicScript.CastLook("Darcy", "a white nightshirt", "", "a candle", true, false);
 		var location = new ComicScript.Location("ballroom", "an empty ballroom", List.of("window: left wall"));
 		var expected = new ExtractionResponse<>(new ComicScript(List.of(location), List.of(panel, panel),
@@ -110,8 +120,11 @@ class ClaudeComicScriptClientTest {
 				.withRequestBody(matchingJsonPath("$.output_config.format.type", equalTo("json_schema")))
 				.withRequestBody(matchingJsonPath("$.system", containing("Never reword, translate")))
 				.withRequestBody(matchingJsonPath("$.system", containing("looks stays empty for the cast")))
+				.withRequestBody(matchingJsonPath("$.system", containing("a question with its answer")))
 				.withRequestBody(matchingJsonPath("$.system", containing("bare feet stay bare")))
 				.withRequestBody(matchingJsonPath("$.system", containing("a reverse shot")))
+				.withRequestBody(matchingJsonPath("$.system", containing("Required for a panel without dialog")))
+				.withRequestBody(matchingJsonPath("$.system", containing("1-2 short English audio directions")))
 				.withRequestBody(matchingJsonPath("$.messages[0].content", equalTo("""
 						Panels: choose 2-10
 						Request: only the insult
@@ -205,6 +218,65 @@ class ClaudeComicScriptClientTest {
 		stubMessage(stopReason, script(2));
 
 		assertThrows(ExtractionException.class, () -> client.write(input(null)));
+	}
+
+	@Test
+	void revise_sendsPreviousScriptAndProblemsAndParsesTheNewScript() {
+		// given
+		stubMessage("end_turn", script(2));
+		var line = new ComicScript.Line("Darcy", "She is tolerable.", "coldly");
+		var previous = new ComicScript(List.of(), List.of(new ComicScript.Panel(PanelShot.WIDE, PanelAspect.WIDE, 0,
+				List.of(), "[A] bows", "", List.of(line), "", CameraFacing.BACK, "")), List.of());
+		var issues = List.of(
+				new ScriptReview.Issue(1, ScriptReview.Severity.BREAK, "Nobody asked.", " Add the question. "),
+				new ScriptReview.Issue(2, ScriptReview.Severity.MINOR, "Ends early.", " "));
+
+		// when
+		var actual = client.revise(input(2), previous, issues);
+
+		// then
+		assertEquals(2, actual.result().panels().size());
+		server.verify(postRequestedFor(urlPathEqualTo("/v1/messages"))
+				.withRequestBody(matchingJsonPath("$.model", equalTo(SCRIPT_MODEL)))
+				.withRequestBody(matchingJsonPath("$.system", containing("You adapt one scene")))
+				.withRequestBody(matchingJsonPath("$.messages[0].content", containing("Panels: 2\n")))
+				.withRequestBody(matchingJsonPath("$.messages[0].content", containing(
+						"</context_after>\n\nThis script was written")))
+				.withRequestBody(matchingJsonPath("$.messages[0].content", containing(
+						"<previous_script>\n{\"locations\":[],\"panels\":[{\"shot\":\"WIDE\"")))
+				.withRequestBody(matchingJsonPath("$.messages[0].content", containing("<problems>\n"
+						+ "- Panel 1 (BREAK): Nobody asked. Fix: Add the question.\n- Panel 2 (MINOR): Ends early.\n"
+						+ "</problems>"))));
+	}
+
+	@Test
+	void revise_wrongPanelCount_shouldThrowException() {
+		// given
+		stubMessage("end_turn", script(3));
+		var previous = new ComicScript(List.of(), List.of(), List.of());
+		var input = input(2);
+
+		// when
+		var exception = assertThrows(ExtractionException.class, () -> client.revise(input, previous, List.of()));
+
+		// then
+		assertEquals("Model returned 3 panels; expected 2", exception.getMessage());
+	}
+
+	@Test
+	void bean_isWiredWithTheMapperSpringBootProvides() {
+		// given
+		var properties = new AnthropicProperties("test-key", server.baseUrl(), "claude-haiku-5-5", 32000,
+				new AnthropicProperties.Effort("medium", "low"), Duration.ofSeconds(30), 0, PRICING);
+		var runner = new ApplicationContextRunner()
+				.withConfiguration(AutoConfigurations.of(JacksonAutoConfiguration.class))
+				.withBean(ClaudeStructuredCaller.class, () -> new ClaudeStructuredCaller(anthropicClient, properties))
+				.withBean(ComicProperties.class, () -> new ComicProperties(SCRIPT_MODEL, "medium", "medium", PRICING,
+						1500, 1, 4, IMAGE, SCRIPT_REVIEW, REVIEW))
+				.withBean(ClaudeComicScriptClient.class);
+
+		// when / then
+		runner.run(context -> assertEquals(SCRIPT_MODEL, context.getBean(ClaudeComicScriptClient.class).model()));
 	}
 
 	@Test

@@ -2,11 +2,14 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { useCallback, useRef } from 'react';
 import { api } from './client';
 import type {
-	Book, Character, CharacterState, Comic, ComicCreated, ComicRequest, Location, PanelImage, Portrait, SavedBubble,
-	SavedCaption, Scene, Setting,
+	Book, Character, CharacterState, CharacterVoice, Comic, ComicCreated, ComicRequest, Location, Narration, PanelImage, Portrait,
+	SavedBubble, SavedCaption, Scene, Setting,
 } from './types';
 
 const POLL_MS = 3000;
+
+/** Voicing a strip takes seconds, so its progress is polled more often. */
+const NARRATION_POLL_MS = 1500;
 
 export const FINAL = new Set(['READY', 'FAILED']);
 /** Characters, scenes, comics and portraits exist from GENERATING_CHARACTERS on. */
@@ -94,11 +97,12 @@ export const useCharacterState = (characterId: number, offset: number) =>
 		placeholderData: (prev) => prev,
 	});
 
-export const usePortraits = (characterId: number) =>
+/** Polls while a portrait is being drawn, and always while `pollWhile` is set (e.g. the book's first portraits). */
+export const usePortraits = (characterId: number, pollWhile = false) =>
 	useQuery({
 		queryKey: ['portraits', characterId],
 		queryFn: () => api.get<Portrait[]>(`/api/characters/${characterId}/portraits`),
-		refetchInterval: (q) => (portraitWorking(q.state.data) ? POLL_MS : false),
+		refetchInterval: (q) => (pollWhile || portraitWorking(q.state.data) ? POLL_MS : false),
 	});
 
 const usePortraitInvalidation = (characterId: number, bookId: number) => {
@@ -125,6 +129,25 @@ export const useEditPortrait = (characterId: number, bookId: number) => {
 		mutationFn: ({ portraitId, prompt }: { portraitId: number; prompt: string }) =>
 			api.post<Portrait>(`/api/portraits/${portraitId}/edits`, { prompt }),
 		onSuccess: invalidate,
+	});
+};
+
+/* ---------- Character voices ---------- */
+
+/** Has the AI choose a voice from the voice library (a different one when there is a voice); takes up to a minute. */
+export const useChooseVoice = (characterId: number, bookId: number) => {
+	const qc = useQueryClient();
+	return useMutation({
+		mutationFn: (prompt?: string) => api.post<CharacterVoice>(`/api/characters/${characterId}/voice`, { prompt }),
+		onSuccess: () => qc.invalidateQueries({ queryKey: ['characters', bookId] }),
+	});
+};
+
+export const useDeleteVoice = (characterId: number, bookId: number) => {
+	const qc = useQueryClient();
+	return useMutation({
+		mutationFn: () => api.del(`/api/characters/${characterId}/voice`),
+		onSuccess: () => qc.invalidateQueries({ queryKey: ['characters', bookId] }),
 	});
 };
 
@@ -167,6 +190,29 @@ export const useRedrawPanel = (comicId: number) => {
 		mutationFn: ({ panelId, prompt }: { panelId: number; prompt?: string }) =>
 			api.post<PanelImage>(`/api/panels/${panelId}/images`, prompt ? { prompt } : {}),
 		onSuccess: () => qc.invalidateQueries({ queryKey: ['comic', comicId] }),
+	});
+};
+
+/* ---------- Narration (the comic read aloud) ---------- */
+
+/** Voices are being chosen or clips generated. */
+export const narrationWorking = (n?: Narration) => n?.status === 'CASTING' || n?.status === 'GENERATING';
+
+/** The comic's voiced segments; only for a READY comic. Never starts generation. */
+export const useNarration = (comicId: number, enabled: boolean) =>
+	useQuery({
+		queryKey: ['narration', comicId],
+		queryFn: () => api.get<Narration>(`/api/comics/${comicId}/narration`),
+		enabled,
+		refetchInterval: (q) => (narrationWorking(q.state.data) ? NARRATION_POLL_MS : false),
+	});
+
+/** Generates the clips that are missing, out of date or failed. */
+export const useGiveVoice = (comicId: number) => {
+	const qc = useQueryClient();
+	return useMutation({
+		mutationFn: () => api.post<Narration>(`/api/comics/${comicId}/narration`),
+		onSuccess: (narration) => qc.setQueryData(['narration', comicId], narration),
 	});
 };
 
@@ -215,6 +261,8 @@ export function useLetteringSaver(comicId: number, onError: (e: unknown) => void
 						: await api.put<PanelImage>(`/api/panel-images/${imageId}/captions`, { captions: change.captions });
 					if (!queue.pending) patchLettering(qc, comicId, imageId, saved.bubbles, saved.captions);
 				}
+				// Edited words make their clips out of date.
+				void qc.invalidateQueries({ queryKey: ['narration', comicId] });
 			} catch (e) {
 				reportError.current(e);
 			}

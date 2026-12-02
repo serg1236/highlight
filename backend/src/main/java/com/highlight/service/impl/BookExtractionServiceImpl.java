@@ -25,7 +25,8 @@ import java.util.stream.Collectors;
  * Extracts in two passes: characters over large chunks, one after another ({@code EXTRACTING_CHARACTERS}), then
  * scenes and setting clues over small chunks (small so the model reports every scene), several at once
  * ({@code EXTRACTING_SCENES}). The character roster is carried forward so names stay consistent, and every scene
- * call sees the complete roster of the first pass plus the location names of earlier scene waves. Then, still in
+ * call sees the complete roster of the first pass, the book text just before its chunk and the location names of
+ * earlier scene waves. Text the scenes of a chunk leave out is asked for again ({@link SceneExtractor}). Then, still in
  * {@code EXTRACTING_SCENES}, merges characters across chunks, synthesizes the world setting and locations from the
  * whole book, and stores everything with offsets located in the book text. Ends in {@code GENERATING_CHARACTERS},
  * from where the portrait job takes over.
@@ -60,6 +61,8 @@ public class BookExtractionServiceImpl implements BookExtractionService {
 	private final CharacterExtractionClient extractionClient;
 
 	private final SceneExtractionClient sceneClient;
+
+	private final SceneExtractor sceneExtractor;
 
 	private final BookChunker chunker;
 
@@ -134,9 +137,9 @@ public class BookExtractionServiceImpl implements BookExtractionService {
 		correctLanguage(book, detectedLanguages);
 		book.setStatus(BookStatus.GENERATING_CHARACTERS);
 		book = bookRepository.save(book);
-		log.info("Extraction finished: bookId={}, chunks={}, candidates={}, characters={}, scenes={}, locations={}, "
-				 + "clues={}, inputTokens={}, outputTokens={}, costUsd={}", bookId, chunks.size(), candidates.size(),
-				characters.size(), scenes.size(), locations.locations().size(), clues.size(), book.getInputTokens(),
+		log.info("Extraction finished: bookId={}, chunks={}, candidates={}, characters={}, scenes={}, sceneCoverage={}%, "
+				 + "locations={}, clues={}, inputTokens={}, outputTokens={}, costUsd={}", bookId, chunks.size(), candidates.size(),
+				characters.size(), scenes.size(), coveredPercent(text, scenePass.uncoveredChars()), locations.locations().size(), clues.size(), book.getInputTokens(),
 				book.getOutputTokens(), book.getCostUsd());
 	}
 
@@ -151,6 +154,7 @@ public class BookExtractionServiceImpl implements BookExtractionService {
 		var locationNames = new LocationNames();
 		var sceneBatches = new ArrayList<ChunkSceneBatch>();
 		var clues = new ArrayList<SettingClue>();
+		var uncoveredChars = 0;
 		var parallelism = properties.sceneParallelism();
 		var threads = Thread.ofPlatform().name("scene-" + bookId + "-", 0).factory();
 		var executor = Executors.newFixedThreadPool(parallelism, threads);
@@ -159,19 +163,20 @@ public class BookExtractionServiceImpl implements BookExtractionService {
 				var wave = sceneChunks.subList(waveStart, Math.min(waveStart + parallelism, sceneChunks.size()));
 				var knownLocations = locationNames.names();
 				var futures = wave.stream()
-						.map(chunk -> executor.submit(() -> sceneClient.extractScenes(chunk.promptText(text),
+						.map(chunk -> executor.submit(() -> sceneExtractor.extract(bookId, text, chunk,
 								knownCharacters, knownLocations)))
 						.toList();
 				for (var i = 0; i < wave.size(); i++) {
 					var chunk = wave.get(i);
-					var response = await(futures.get(i), bookId, chunk);
-					var scenes = response.result().scenes();
+					var extraction = await(futures.get(i), bookId, chunk);
+					var scenes = extraction.scenes();
 					sceneBatches.add(new ChunkSceneBatch(chunk, scenes));
-					scenes.forEach(locationNames::add);
+					scenes.stream().filter(ExtractedScene::narrative).forEach(locationNames::add);
 					var chunkClues = settingAssembler.toClues(bookId, text, chapters, chunk,
-							response.result().settingClues());
+							extraction.settingClues());
+					uncoveredChars += extraction.uncoveredChars();
 					clues.addAll(chunkClues);
-					book = recordProgress(book, response.usage());
+					book = recordProgress(book, extraction.usage());
 					log.info("Scenes extracted: bookId={}, chunk={}/{}, scenes={}, clues={}, costUsd={}", bookId,
 							chunk.index() + 1, sceneChunks.size(), scenes.size(), chunkClues.size(),
 							book.getCostUsd());
@@ -181,11 +186,14 @@ public class BookExtractionServiceImpl implements BookExtractionService {
 			// Does not wait: after a failure the rest of the wave is interrupted and dropped.
 			executor.shutdownNow();
 		}
-		return new ScenePass(book, sceneBatches, clues, locationNames);
+		return new ScenePass(book, sceneBatches, clues, locationNames, uncoveredChars);
 	}
 
-	private static ExtractionResponse<ChunkScenes> await(Future<ExtractionResponse<ChunkScenes>> future, Long bookId,
-														 BookChunk chunk) {
+	private static long coveredPercent(String text, int uncoveredChars) {
+		return text.isEmpty() ? 100 : Math.round(100.0 * (text.length() - uncoveredChars) / text.length());
+	}
+
+	private static SceneExtraction await(Future<SceneExtraction> future, Long bookId, BookChunk chunk) {
 		try {
 			return future.get();
 		} catch (ExecutionException e) {
@@ -361,7 +369,7 @@ public class BookExtractionServiceImpl implements BookExtractionService {
 	 * What the scene pass collected, plus the book as last saved.
 	 */
 	private record ScenePass(Book book, List<ChunkSceneBatch> batches, List<SettingClue> clues,
-							 LocationNames locationNames) {
+							 LocationNames locationNames, int uncoveredChars) {
 	}
 
 	/**

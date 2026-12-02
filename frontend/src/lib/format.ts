@@ -40,3 +40,7 @@ export const languageName = (code: string | null): string | null => {
 
 export const fileSafe = (s: string): string =>
 	s.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'comic';
+
+/** "29 Nov, 15:18" in the reader's locale. */
+export const dateTime = (iso: string): string =>
+	new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });

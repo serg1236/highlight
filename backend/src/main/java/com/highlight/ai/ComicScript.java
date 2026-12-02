@@ -56,7 +56,11 @@ public record ComicScript(
 			String sourceQuote,
 			@JsonPropertyDescription("Which side of the place the camera looks at: BACK is what the establishing view "
 									 + "faces, FRONT the side behind it (a reverse shot), LEFT and RIGHT the sides")
-			CameraFacing cameraFacing) {
+			CameraFacing cameraFacing,
+			@JsonPropertyDescription("Narrator's words that lead into the panel: a short passage of the scene's "
+									 + "narration, never dialog, copied from the scene text in the book's language, at "
+									 + "most 30 words; empty when the dialog carries the panel")
+			String narration) {
 	}
 
 	public record Figure(
@@ -94,6 +98,9 @@ public record ComicScript(
 			@JsonPropertyDescription("Only the words the character says, from the scene text in the book's language: "
 									 + "narration such as 'he said' removed, and the parts of one interrupted speech "
 									 + "joined")
-			String quote) {
+			String quote,
+			@JsonPropertyDescription("How the line is said, as 1-2 short English audio directions separated by commas, "
+									 + "e.g. 'whispers', 'angrily', 'laughs', 'frightened'; empty when neutral")
+			String delivery) {
 	}
 }

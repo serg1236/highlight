@@ -7,7 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * One scene of the book: continuous action in one place and time.
+ * One scene of the book: continuous action in one place and time. A scene may go on into the next chapter.
  */
 @Entity
 @Table(name = "book_scene")
@@ -30,6 +30,9 @@ public class BookScene {
 	 */
 	private int sceneIndex;
 
+	/**
+	 * Chapter the scene starts in.
+	 */
 	private Long chapterId;
 
 	/**

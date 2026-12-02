@@ -31,7 +31,7 @@ highlight:
       # Character extraction and the character merge.
       character: medium
       # Scene extraction and the world synthesis.
-      scene: low
+      scene: medium
     timeout: 5m
     max-retries: 2
     # USD per 1M tokens. Keep in sync with the model above.
@@ -46,7 +46,7 @@ highlight:
     # Estimated tokens of book text per extraction call; keeps prompts under the long-context threshold.
     chunk-max-tokens: 70000
     # Estimated tokens of book text per scene call. Kept small so the model splits the excerpt into every scene.
-    scene-chunk-max-tokens: 20000
+    scene-chunk-max-tokens: 10000
     # Number of books processed in parallel.
     concurrent-books: 2
     # Scene calls run in parallel per book, at most this many at once.
@@ -106,6 +106,20 @@ highlight:
           pricing:
             input: 2.00
             output: 120.00
+    script-review:
+      # Checks that the dialog of every new script reads as a conversation, and has the script model repair it.
+      enabled: ${COMIC_SCRIPT_REVIEW_ENABLED:true}
+      model: ${ANTHROPIC_COMIC_SCRIPT_REVIEW_MODEL:claude-sonnet-5-5}
+      effort: medium
+      # USD per 1M tokens of the script review model. Keep in sync with script-review.model.
+      pricing:
+        input: 2.00
+        output: 10.00
+        long-context-threshold: 1000000
+        long-context-input: 2.00
+        long-context-output: 10.00
+      # Repairs of one script (0-3); each is a script call and another review. 0 only logs the review.
+      max-repairs: 2
     review:
       # Checks every drawn panel against its script with Claude vision, then keeps it, edits it or draws it again.
       enabled: ${COMIC_REVIEW_ENABLED:true}
@@ -125,5 +139,58 @@ highlight:
       # No more attempts once the comic's image cost reaches this many USD; 0 means no limit.
       max-image-cost-per-comic: 1.50
   storage:
-    # Images are stored under <root>/book<id>/.
+    # Images and narration clips are stored under <root>/book<id>/.
     root: ${STORAGE_ROOT:./data}
+  voice:
+    # ElevenLabs text to speech for comic narration; narration is off while the key is empty.
+    api-key: ${ELEVENLABS_API_KEY:}
+    base-url: ${ELEVENLABS_BASE_URL:https://api.elevenlabs.io}
+    # Must support audio tags ([whispers], [angrily]) for line delivery: eleven_v4 or eleven_v3.
+    model: ${ELEVENLABS_MODEL:eleven_v4}
+    output-format: mp3_44100_128
+    timeout: 2m
+    # Speech calls running at once across all comics; keep below the concurrency limit of the ElevenLabs plan.
+    parallelism: ${ELEVENLABS_PARALLELISM:3}
+    pricing:
+      # USD per 1000 characters. Keep in sync with the plan and model (check elevenlabs.io/pricing).
+      per-thousand-characters: ${ELEVENLABS_PRICE_PER_1K_CHARS:0.10}
+    # Reads each panel's narration; keep it out of the pools below so no character sounds like the narrator.
+    narrator-voice-id: ${ELEVENLABS_NARRATOR_VOICE:JBFqnCBsd6RMkjVDRZzb} # George
+    # Claude chooses each character's voice from the ElevenLabs voice library (GET /v1/shared-voices) by its
+    # description, from what the book says about the character; the chosen voice is added to the account. Library
+    # voices need a paid ElevenLabs plan for API use.
+    casting:
+      enabled: ${VOICE_CASTING_ENABLED:true}
+      model: ${ANTHROPIC_VOICE_MODEL:claude-haiku-5-5}
+      effort: medium
+      # Voices fetched per library search (at most 100).
+      search-page-size: 20
+      # Looser searches (without the text, then by gender alone) run while a character has fewer voices than this.
+      min-candidates: 10
+      # Voices offered to Claude per character, across its searches.
+      max-candidates: 25
+    # Test phrase of a voice without one in the book's language; %s is the character's name.
+    default-greeting: "Hi! My name is %s."
+    # Fallback voices characters are cast from by sex when Claude cannot choose one; a character keeps its voice in
+    # every comic until it is removed or replaced. Check the ids available to the account with GET /v2/voices.
+    voices:
+      male:
+        - { id: nPczCjzI2devNBz1zQrb, name: Brian }
+        - { id: onwK4e9ZLuTAKqWW03F9, name: Daniel }
+        - { id: N2lVS1w4EtoT3dr4eOWO, name: Callum }
+        - { id: IKne3meq5aSn9XLyUdCD, name: Charlie }
+        - { id: TX3LPaxmHKxFdv7VOQHJ, name: Liam }
+        - { id: bIHbv24MWmeRgasZH58o, name: Will }
+        - { id: iP95p4xoKVk53GoZ742B, name: Chris }
+        - { id: cjVigY5qzO86Huf0OWal, name: Eric }
+        - { id: CwhRBWXzGAHq8TQ4Fs17, name: Roger }
+      female:
+        - { id: EXAVITQu4vr4xnzBxsKH, name: Sarah }
+        - { id: FGY2WhTYpPnrIDTdsKH5, name: Laura }
+        - { id: Xb7hH8MSUJpSbSDYk0k2, name: Alice }
+        - { id: XrExE9yKIg1WjnnlVkGX, name: Matilda }
+        - { id: cgSgspJ2msm6clMCkdW9, name: Jessica }
+        - { id: pFZP5JQG7iQjIQuC4Bku, name: Lily }
+        - { id: XB0fDUnXU5powFXDhCwa, name: Charlotte }
+      neutral:
+        - { id: SAz9YHcvj6GT2YYXdXww, name: River }

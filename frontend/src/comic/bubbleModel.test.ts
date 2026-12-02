@@ -5,7 +5,7 @@ import { aimTail, bubbleBox, initialBubbles, MAX_WIDTH, moveBubble, resizeBubble
 const frame: Frame = { width: 400, height: 300, fontPx: 16, measure: (s) => s.length * 8 };
 
 const line = (lineIndex: number, text: string): PanelLine => ({
-	lineIndex, text, speakerCharacterId: null, speakerName: `Speaker ${lineIndex}`, startOffset: null, endOffset: null,
+	lineIndex, text, speakerCharacterId: null, speakerName: `Speaker ${lineIndex}`, startOffset: null, endOffset: null, delivery: null,
 });
 
 describe('initialBubbles', () => {

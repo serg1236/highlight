@@ -18,6 +18,7 @@ import com.highlight.service.PortraitService;
 import com.highlight.service.support.*;
 import com.highlight.service.support.ComicPrompts.Figure;
 import com.highlight.service.support.ComicPrompts.PanelInput;
+import com.highlight.service.support.ComicPrompts.SceneLook;
 import com.highlight.service.support.ComicScene.Member;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -85,6 +86,8 @@ class ComicServiceImplTest {
 
 	private static final byte[] LOOK_BYTES = "look".getBytes(StandardCharsets.UTF_8);
 
+	private static final SceneLook NIGHTSHIRT_LOOK = new SceneLook("a white nightshirt", null, "a candle");
+
 	private static final String NIGHTSHIRT = "Outfit: a white nightshirt. Carries: a candle.";
 
 	private static final TokenUsage SCRIPT_USAGE = new TokenUsage(900, 400);
@@ -139,6 +142,9 @@ class ComicServiceImplTest {
 
 	@Mock
 	private ComicBackgroundRepository backgroundRepository;
+
+	@Mock
+	private ScriptReviewLoop scriptReviewLoop;
 
 	@Mock
 	private PanelReviewLoop reviewLoop;
@@ -409,11 +415,12 @@ class ComicServiceImplTest {
 						ComicPanelDto.builder().id(200L).panelIndex(0).shot(PanelShot.ESTABLISHING)
 								.aspect(PanelAspect.WIDE).composition("[A] watches someone dance").backgroundId(700L)
 								.sourceQuote("He looked at her").sourceStart(SCENE_START).sourceEnd(SCENE_START + 16)
+								.narration("He looked at her")
 								.characters(List.of(ComicPanelCharacterDto.builder().label("A").name("Mr. Darcy")
 										.characterId(5L).portraitId(50L).pose("stands stiffly by someone").build()))
 								.lines(List.of(ComicPanelLineDto.builder().lineIndex(0).speakerCharacterId(5L)
 										.speakerName("Darcy").text("She is tolerable").startOffset(tolerable)
-										.endOffset(tolerable + 16).build()))
+										.endOffset(tolerable + 16).delivery("coldly").build()))
 								.images(List.of(readyImage(500L, 200L)))
 								.build(),
 						ComicPanelDto.builder().id(201L).panelIndex(1).shot(PanelShot.CLOSE_UP)
@@ -428,7 +435,8 @@ class ComicServiceImplTest {
 										ComicPanelLineDto.builder().lineIndex(0).speakerCharacterId(5L)
 												.speakerName("Mr. Darcy").text("Not handsome enough to tempt me")
 												.startOffset(SCENE_START + tempt)
-												.endOffset(SCENE_START + tempt + 18).build(),
+												.endOffset(SCENE_START + tempt + 18).delivery("sneering, quietly")
+												.build(),
 										ComicPanelLineDto.builder().lineIndex(1).speakerName("Nobody")
 												.text("Completely invented words here").build()))
 								.images(List.of(readyImage(501L, 201L)))
@@ -441,6 +449,26 @@ class ComicServiceImplTest {
 		verify(bookRepository).addPortraitUsage(BOOK_ID, 900, 400, SCRIPT_COST, BigDecimal.ZERO);
 		verify(comicRepository, times(3)).addUsage(COMIC_ID, 0, 0, BigDecimal.ZERO, IMAGE_COST);
 		verify(bookRepository, times(3)).addPortraitUsage(BOOK_ID, 0, 0, BigDecimal.ZERO, IMAGE_COST);
+	}
+
+	@Test
+	void runComic_repairedScript_isTheOneSaved() {
+		// given
+		var service = service(Runnable::run);
+		givenReadyBook();
+		givenSceneAndText();
+		var written = script("an empty ballroom", List.of(panel(PanelShot.WIDE, PanelAspect.WIDE, List.of(),
+				"the hall", List.of(new ComicScript.Line("Darcy", "Not handsome enough to tempt me", "")), null)));
+		var repaired = script("an empty ballroom", List.of(panel(PanelShot.WIDE, PanelAspect.WIDE, List.of(),
+				"the hall", List.of(new ComicScript.Line("Darcy", "She is tolerable", "")), null)));
+		givenReviewedScript(written, repaired, null, null);
+		when(styleRepository.findFirstByOrderByIdAsc()).thenReturn(Optional.empty());
+
+		// when
+		service.create(BOOK_ID, ComicRequest.builder().sceneId(SCENE_ID).build());
+
+		// then
+		assertEquals(List.of("She is tolerable"), lines.values().stream().map(ComicPanelLine::getText).toList());
 	}
 
 	@Test
@@ -612,7 +640,7 @@ class ComicServiceImplTest {
 				ComicPrompts.costume(STYLE, NIGHTSHIRT), new SourceImage(PORTRAIT_BYTES, "image/png")))
 				.thenReturn(image(LOOK_BYTES));
 		givenLookImage();
-		givenDarcyPanel(new Figure("A", "bows", 2, true, null, NIGHTSHIRT), new SourceImage(LOOK_BYTES, "image/png"));
+		givenDarcyPanel(new Figure("A", "bows", 2, true, null, NIGHTSHIRT_LOOK), new SourceImage(LOOK_BYTES, "image/png"));
 
 		// when
 		service.create(BOOK_ID, ComicRequest.builder().sceneId(SCENE_ID).build());
@@ -641,7 +669,8 @@ class ComicServiceImplTest {
 		var look = "Features: a child with white hair.";
 		when(imageClient.generateWith(MODEL, ComicPrompts.lookFromText(STYLE, look))).thenReturn(image(LOOK_BYTES));
 		givenLookImage();
-		givenDarcyPanel(new Figure("A", "bows", 2, true, null, look), new SourceImage(LOOK_BYTES, "image/png"));
+		givenDarcyPanel(new Figure("A", "bows", 2, true, null,
+				new SceneLook(null, "a child with white hair", null)), new SourceImage(LOOK_BYTES, "image/png"));
 
 		// when
 		service.create(BOOK_ID, ComicRequest.builder().sceneId(SCENE_ID).build());
@@ -661,7 +690,7 @@ class ComicServiceImplTest {
 		when(imageClient.editWith(MODEL,
 				ComicPrompts.costume(STYLE, NIGHTSHIRT), new SourceImage(PORTRAIT_BYTES, "image/png")))
 				.thenThrow(new ImageGenerationException("Prompt blocked: SAFETY"));
-		givenDarcyPanel(new Figure("A", "bows", 2, false, null, NIGHTSHIRT),
+		givenDarcyPanel(new Figure("A", "bows", 2, false, null, NIGHTSHIRT_LOOK),
 				new SourceImage(PORTRAIT_BYTES, "image/png"));
 
 		// when
@@ -680,7 +709,7 @@ class ComicServiceImplTest {
 		givenDarcyLookComic(new ComicScript.CastLook("Darcy", "a white nightshirt", "", "a candle", true, false));
 		when(portraitService.ensurePortrait(5L, SCENE_START)).thenThrow(new ConflictException("not ready"));
 		when(subjectLoader.load(5L)).thenThrow(new IllegalStateException("db down"));
-		givenDarcyPanel(new Figure("A", "bows", null, false, null, NIGHTSHIRT));
+		givenDarcyPanel(new Figure("A", "bows", null, false, null, NIGHTSHIRT_LOOK));
 
 		// when
 		service.create(BOOK_ID, ComicRequest.builder().sceneId(SCENE_ID).build());
@@ -803,15 +832,17 @@ class ComicServiceImplTest {
 				.backgrounds(List.of()).costUsd(BigDecimal.ZERO).imageCostUsd(BigDecimal.ZERO).build(),
 				actual);
 		var panel = panels.get(201L);
-		assertEquals(List.of(101L, 0, PanelShot.WIDE, "a ballroom", CameraFacing.LEFT), List.of(panel.getComicId(),
-				panel.getPanelIndex(), panel.getShot(), panel.getComposition(), panel.getCameraFacing()));
+		assertEquals(List.of(101L, 0, PanelShot.WIDE, "a ballroom", CameraFacing.LEFT, "He bowed."),
+				List.of(panel.getComicId(), panel.getPanelIndex(), panel.getShot(), panel.getComposition(),
+						panel.getCameraFacing(), panel.getNarration()));
 		var location = locations.get(801L);
 		assertEquals(List.of(101L, 0, "an empty ballroom", "window: left wall"), List.of(location.getComicId(),
 				location.getLocationIndex(), location.getDescription(), location.getRoomLayout()));
 		var figure = figures.get(301L);
 		assertEquals(List.of(201L, "A", "Stranger", "bows", "a tall soldier"), List.of(figure.getPanelId(),
 				figure.getLabel(), figure.getName(), figure.getPose(), figure.getDescription()));
-		assertEquals(List.of(201L, "Bah!"), List.of(lines.get(401L).getPanelId(), lines.get(401L).getText()));
+		assertEquals(List.of(201L, "Bah!", "grumbles"), List.of(lines.get(401L).getPanelId(),
+				lines.get(401L).getText(), lines.get(401L).getDelivery()));
 		var look = looks.get(601L);
 		assertEquals(List.of(101L, 5L, "a nightshirt", true), List.of(look.getComicId(), look.getCharacterId(),
 				look.getOutfit(), look.isDiffersFromReference()));
@@ -1371,13 +1402,15 @@ class ComicServiceImplTest {
 				new ComicProperties.ImageModel(MODEL, new ImageProperties.Pricing(new BigDecimal("0.30"),
 						new BigDecimal("30.00"))),
 				new ComicProperties.ImageModel(PRO_MODEL, new ImageProperties.Pricing(new BigDecimal("2.00"),
-						new BigDecimal("120.00"))))), new ComicProperties.Review(review, "claude-sonnet-5-5", "low",
+						new BigDecimal("120.00"))))), new ComicProperties.ScriptReview(true, "claude-sonnet-5-5", "low",
+				pricing, 2), new ComicProperties.Review(review, "claude-sonnet-5-5", "low",
 				pricing, 3, 80, BigDecimal.ZERO));
 		return new ComicServiceImpl(comicRepository, panelRepository, panelCharacterRepository, lineRepository,
 				panelImageRepository, lookRepository, locationRepository, backgroundRepository, bookRepository, contentRepository, portraitRepository,
 				styleRepository, settingRepository, sceneLoader, subjectLoader, selectionClient, scriptClient,
 				imageClient, portraitService,
-				imageStorage, new QuoteLocator(), new FrameDetector(), new QuietRegionFinder(), reviewLoop,
+				imageStorage, new QuoteLocator(), new FrameDetector(), new QuietRegionFinder(),
+				scriptReviewLoop, reviewLoop,
 				new CostCalculator(anthropic), comic, eventPublisher,
 				executor, executor);
 	}
@@ -1524,8 +1557,18 @@ class ComicServiceImplTest {
 	}
 
 	private void givenScript(ComicScript script, String darcyLooks, String elizabethLooks) {
-		when(scriptClient.write(scriptInput(darcyLooks, elizabethLooks)))
-				.thenReturn(new ExtractionResponse<>(script, SCRIPT_USAGE));
+		givenReviewedScript(script, script, darcyLooks, elizabethLooks);
+	}
+
+	/**
+	 * @param reviewed the script the review loop answers with
+	 */
+	private void givenReviewedScript(ComicScript script, ComicScript reviewed, String darcyLooks,
+									 String elizabethLooks) {
+		var input = scriptInput(darcyLooks, elizabethLooks);
+		when(scriptClient.write(input)).thenReturn(new ExtractionResponse<>(script, SCRIPT_USAGE));
+		when(scriptReviewLoop.improve(new ScriptReviewLoop.Request(COMIC_ID, BOOK_ID, input, script)))
+				.thenReturn(reviewed);
 		lenient().when(scriptClient.model()).thenReturn(SCRIPT_MODEL);
 	}
 
@@ -1581,7 +1624,7 @@ class ComicServiceImplTest {
 		givenScript(new ComicScript(List.of(new ComicScript.Location("ballroom", "an empty ballroom",
 						List.of(" window: left wall ", " "))), List.of(new ComicScript.Panel(PanelShot.MEDIUM,
 						PanelAspect.PORTRAIT, 0, List.of(new ComicScript.Figure("Darcy", "bows", "")), "[A] bows", "",
-						List.of(), null, CameraFacing.LEFT)),
+						List.of(), null, CameraFacing.LEFT, null)),
 				List.of(look, new ComicScript.CastLook("Nobody", "a hat", "", "", true, false))));
 		givenStyleAndSetting();
 		givenBackground("window: left wall", CameraFacing.LEFT);
@@ -1628,9 +1671,11 @@ class ComicServiceImplTest {
 				.description("an empty ballroom").roomLayout("window: left wall").build());
 		var panel = givenPanel(source);
 		panel.setCameraFacing(CameraFacing.LEFT);
+		panel.setNarration("He bowed.");
 		figures.put(300L, ComicPanelCharacter.builder().id(300L).panelId(panel.getId()).label("A").name("Stranger")
 				.pose("bows").description("a tall soldier").build());
-		lines.put(400L, ComicPanelLine.builder().id(400L).panelId(panel.getId()).lineIndex(0).text("Bah!").build());
+		lines.put(400L, ComicPanelLine.builder().id(400L).panelId(panel.getId()).lineIndex(0).text("Bah!")
+				.delivery("grumbles").build());
 		looks.put(600L, ComicCharacterLook.builder().id(600L).comicId(COMIC_ID).bookId(BOOK_ID).characterId(5L)
 				.outfit("a nightshirt").differsFromReference(true).status(ImageStatus.READY)
 				.fileName("comic_100_look_5.png").build());
@@ -1718,18 +1763,19 @@ class ComicServiceImplTest {
 
 	private static ComicScript script() {
 		return script(" an empty ballroom ", List.of(
-				panel(PanelShot.ESTABLISHING, PanelAspect.WIDE,
+				new ComicScript.Panel(PanelShot.ESTABLISHING, PanelAspect.WIDE, null,
 						List.of(new ComicScript.Figure("Mr. Darcy", "stands stiffly by Elizabeth", "")),
-						"[A] watches Elizabeth dance", List.of(new ComicScript.Line("Darcy", "She is tolerable")),
-						"He looked at her."),
+						"[A] watches Elizabeth dance", "",
+						List.of(new ComicScript.Line("Darcy", "She is tolerable", " coldly ")), "He looked at her.",
+						null, "He looked at her."),
 				new ComicScript.Panel(PanelShot.CLOSE_UP, null, null,
 						List.of(new ComicScript.Figure("Elizabeth", "laughs", "ignored for known characters"),
 								new ComicScript.Figure("Stranger", "watches", " young man in a red coat ")),
 						"[A] laughs while [B] watches", "two footmen",
-						List.of(new ComicScript.Line("Mr. Darcy", "Not handsome enough to tempt me"),
-								new ComicScript.Line("Nobody", "Completely invented words here"),
-								new ComicScript.Line("Darcy", " ")),
-						"", null)));
+						List.of(new ComicScript.Line("Mr. Darcy", "Not handsome enough to tempt me", "sneering, quietly"),
+								new ComicScript.Line("Nobody", "Completely invented words here", " "),
+								new ComicScript.Line("Darcy", " ", null)),
+						"", null, " ")));
 	}
 
 	private static ComicScript script(String background, List<ComicScript.Panel> panels) {
@@ -1739,12 +1785,13 @@ class ComicServiceImplTest {
 
 	private static ComicScript.Panel panel(PanelShot shot, PanelAspect aspect, List<ComicScript.Figure> figures,
 										   String composition, List<ComicScript.Line> dialog, String sourceQuote) {
-		return new ComicScript.Panel(shot, aspect, null, figures, composition, "", dialog, sourceQuote, null);
+		return new ComicScript.Panel(shot, aspect, null, figures, composition, "", dialog, sourceQuote, null, null);
 	}
 
 	private static ComicScript.Panel viewPanel(PanelShot shot, PanelAspect aspect, int location, CameraFacing facing,
 											   String composition) {
-		return new ComicScript.Panel(shot, aspect, location, List.of(), composition, "", List.of(), null, facing);
+		return new ComicScript.Panel(shot, aspect, location, List.of(), composition, "", List.of(), null, facing,
+				null);
 	}
 
 	private static ComicBackgroundDto readyBackground(Long id, int locationIndex, CameraFacing facing,

@@ -1,15 +1,21 @@
-import { useCallback, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Icon } from '../art/Art';
 import { apiUrl } from '../api/client';
-import { isComicWorking, useCharacters, useComic, useDeleteComic, useLetteringSaver, useRedrawPanel, useScenes } from '../api/hooks';
-import { currentPanelImage, type Panel, type PanelImage } from '../api/types';
+import {
+	isComicWorking, useCharacters, useComic, useDeleteComic, useGiveVoice, useLetteringSaver, useNarration, useRedrawPanel, useScenes,
+} from '../api/hooks';
+import { currentPanelImage, type Narration, type Panel, type PanelImage } from '../api/types';
 import type { Bubble } from '../comic/bubbleModel';
 import { ComicPanel, defaultCaptions, imageKey } from '../comic/ComicPanel';
 import { downloadBlob, renderComic, type CaptionLine, type ExportPanel } from '../comic/exportComic';
 import { savedBubbles, savedCaptions, toSavedBubble, toSavedCaption } from '../comic/lettering';
+import { narrationTimeline } from '../comic/narrationTimeline';
+import { useNarrationPlayer, type NarrationPlayer } from '../comic/useNarrationPlayer';
 import { useBookContext } from '../components/BookLayout';
 import { comicTitle } from '../components/ComicThumb';
+import { CreateAnotherSheet } from '../components/CreateAnotherSheet';
 import { SceneAlternatives } from '../components/SceneAlternatives';
 import { BeamWait, ConfirmSheet, Empty, ErrorLine, Loading, Note, Porthole, Quote, Tag, useToast } from '../components/ui';
 import { fileSafe, percentIn } from '../lib/format';
@@ -118,6 +124,67 @@ function PanelMeta({ panel, comicId, canRedraw, portraits, charCount, onReset, e
 	);
 }
 
+/**
+ * Voices the comic on request and starts playback: "Give them voice" while clips are missing, out of date or failed,
+ * "Choosing voices…" while characters without a voice get one, "Learning to speak…" while clips are generated,
+ * "Let them speak" once there is something to play.
+ */
+function VoiceControls({ narration, loadError, giving, giveError, onGive, onSpeak }: {
+	narration: Narration | undefined; loadError: unknown; giving: boolean; giveError: unknown; onGive: () => void; onSpeak: () => void;
+}) {
+	const status = narration?.status;
+	const total = narration?.segments.length ?? 0;
+	const done = narration?.segments.filter((s) => s.status === 'READY').length ?? 0;
+	const failed = narration?.segments.filter((s) => s.status === 'FAILED').length ?? 0;
+	const casting = status === 'CASTING';
+	const learning = giving || casting || status === 'GENERATING';
+	const canGive = !learning && (status === 'NONE' || status === 'OUTDATED' || status === 'FAILED');
+	const canSpeak = !learning && (status === 'READY' || status === 'OUTDATED' || (status === 'FAILED' && done > 0));
+	return (
+		<>
+			{learning && (
+				<button className="btn btn--sm" disabled aria-live="polite">
+					<Icon name="bubble" />{casting ? 'Choosing voices…' : <>Learning to speak…{total > 0 && <span className="hint">&nbsp;{done} of {total}</span>}</>}
+				</button>
+			)}
+			{canGive && (
+				<button className="btn btn--sm" onClick={onGive} title="Generate voices for the narrator and every line">
+					<Icon name="bubble" />Give them voice
+				</button>
+			)}
+			{canSpeak && (
+				<button className="btn btn--sm btn--lamp" onClick={onSpeak} title="Read the comic aloud">
+					<Icon name="play" />Let them speak
+				</button>
+			)}
+			{!narration && !loadError && !learning && (
+				<button className="btn btn--sm" disabled><Icon name="bubble" />Give them voice</button>
+			)}
+			{status === 'FAILED' && failed > 0 && (
+				<ErrorLine>{failed === 1 ? 'One line' : `${failed} lines`} couldn't be voiced. Give them voice again to retry.</ErrorLine>
+			)}
+			{!!giveError && <ErrorLine>{errorMessage(giveError)}</ErrorLine>}
+			{!!loadError && <ErrorLine>{errorMessage(loadError)}</ErrorLine>}
+		</>
+	);
+}
+
+function PlayerBar({ player, panelNumber, panelCount }: { player: NarrationPlayer; panelNumber: number; panelCount: number }) {
+	return (
+		<div className="player-bar" role="group" aria-label="Reading aloud">
+			{player.status === 'paused' ? (
+				<button className="btn btn--sm btn--lamp" onClick={player.resume}><Icon name="play" />Resume</button>
+			) : (
+				<button className="btn btn--sm btn--lamp" onClick={player.pause}><Icon name="pause" />Pause</button>
+			)}
+			<button className="btn btn--sm btn--ghost" onClick={player.stop}><Icon name="stop" />Stop</button>
+			<span className="hint" aria-live="polite">{panelNumber > 0 ? `Panel ${panelNumber} of ${panelCount}` : 'Starting…'}</span>
+		</div>
+	);
+}
+
+const prefersReducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 export default function ComicReader() {
 	const { book } = useBookContext();
 	const comicId = Number(useParams().comicId);
@@ -127,6 +194,7 @@ export default function ComicReader() {
 	const del = useDeleteComic(book.id);
 	const navigate = useNavigate();
 	const [confirm, setConfirm] = useState(false);
+	const [another, setAnother] = useState(false);
 	const [exporting, setExporting] = useState(false);
 	const [toast, showToast] = useToast();
 	const [letters, dispatch] = useReducer(lettering, { bubbles: {}, touched: {}, captions: {} });
@@ -149,6 +217,33 @@ export default function ComicReader() {
 	const portraits = useMemo(() => new Map((characters.data ?? []).map((c) => [c.id, c.portraitId])), [characters.data]);
 	const scene = comic?.sceneId ? scenes.data?.find((s) => s.id === comic.sceneId) : undefined;
 	const panels = useMemo(() => [...(comic?.panels ?? [])].sort((a, b) => a.panelIndex - b.panelIndex), [comic?.panels]);
+
+	const qc = useQueryClient();
+	const narrationQ = useNarration(comicId, comic?.status === 'READY');
+	const giveVoice = useGiveVoice(comicId);
+	const [preview, setPreview] = useState(false);
+	const timeline = useMemo(() => (narrationQ.data ? narrationTimeline(panels, narrationQ.data.segments) : []), [panels, narrationQ.data]);
+	const player = useNarrationPlayer(timeline, () => setPreview(false));
+	const figures = useRef(new Map<number, HTMLElement>());
+	const activePanelId = player.step?.panelId;
+	const speakingLineIndex = player.step?.kind === 'clip' ? player.step.lineIndex : null;
+	// A panel drawn again shows new words, so the narration is checked again whenever the images shown change.
+	const shownImages = panels.map((p) => currentPanelImage(p)?.id ?? 0).join(',');
+	useEffect(() => {
+		void qc.invalidateQueries({ queryKey: ['narration', comicId] });
+	}, [qc, comicId, shownImages]);
+	useEffect(() => {
+		if (activePanelId === undefined) return;
+		figures.current.get(activePanelId)?.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+	}, [activePanelId]);
+	const speak = () => {
+		setPreview(true);
+		player.play();
+	};
+	const stopPreview = () => {
+		player.stop();
+		setPreview(false);
+	};
 
 	if (comicQ.isPending) return <Loading />;
 	if (comicQ.isError || !comic) {
@@ -193,9 +288,18 @@ export default function ComicReader() {
 				<div className="row between">
 					<h1 style={{ margin: 0 }}>{title}</h1>
 					<div className="row">
+						{comic.status === 'READY' && drawnCount > 0 && !preview && (
+							<VoiceControls narration={narrationQ.data} loadError={narrationQ.error} giving={giveVoice.isPending}
+								giveError={giveVoice.error} onGive={() => giveVoice.mutate()} onSpeak={speak} />
+						)}
 						<button className="btn btn--sm btn--lamp" onClick={download} disabled={exporting || drawnCount === 0}>
 							<Icon name="download" />{exporting ? 'Making the image…' : 'Download'}
 						</button>
+						{finished && scene?.startOffset != null && !preview && (
+							<button className="btn btn--sm" onClick={() => setAnother(true)} title="Draw one more comic of this scene">
+								<Icon name="plus" />Create another
+							</button>
+						)}
 						<button className="btn btn--sm btn--danger" onClick={() => setConfirm(true)}><Icon name="trash" /><span>Delete</span></button>
 					</div>
 				</div>
@@ -212,10 +316,14 @@ export default function ComicReader() {
 					<Note icon="brush" title={comic.status === 'DRAWING_PANELS' ? `Drawing panels · ${drawnCount} of ${panels.length} done` : st.label}>{st.help}</Note>
 				))}
 				{comic.status === 'FAILED' && <Note kind="bad" title={st.label}>{comic.errorMessage ?? st.help} You can draw single panels again below, or delete this comic and make a new one.</Note>}
-				{comic.status === 'READY' && drawnCount > 0 && <p className="hint" style={{ margin: 0 }}>{st.help} Your changes to the words and bubbles are saved.</p>}
+				{comic.status === 'READY' && drawnCount > 0 && !preview && <p className="hint" style={{ margin: 0 }}>{st.help} Your changes to the words and bubbles are saved.</p>}
+				{preview && (
+					<PlayerBar player={{ ...player, stop: stopPreview }} panelCount={panels.length}
+						panelNumber={panels.findIndex((p) => p.id === activePanelId) + 1} />
+				)}
 			</div>
 
-			<div className="comic">
+			<div className={`comic${preview ? ' is-playing' : ''}`}>
 				{panels.length === 0 && Array.from({ length: comic.requestedPanelCount ?? 4 }, (_, i) => (
 					<figure key={i} style={{ margin: 0 }}>
 						<BeamWait ratio="4/3" still={!working}>{working ? st.label : 'No panels'}</BeamWait>
@@ -226,7 +334,12 @@ export default function ComicReader() {
 					const key = img ? imageKey(img) : undefined;
 					const edited = !!img && !!key && (!!letters.touched[key] || !!letters.captions[key] || img.bubbles != null || img.captions != null);
 					return (
-						<figure key={p.id} className={`is-${p.aspect.toLowerCase()}`} style={{ margin: 0 }}>
+						<figure
+							key={p.id}
+							ref={(el) => { if (el) figures.current.set(p.id, el); else figures.current.delete(p.id); }}
+							className={`is-${p.aspect.toLowerCase()}${preview && activePanelId === p.id ? ' is-active' : ''}`}
+							style={{ margin: 0 }}
+						>
 							<ComicPanel
 								panel={p}
 								image={img}
@@ -236,8 +349,10 @@ export default function ComicReader() {
 								onCommitBubbles={onCommitBubbles}
 								onCaptions={onCaptions}
 								onFontFraction={onFontFraction}
+								readOnly={preview}
+								speakingLineIndex={preview && activePanelId === p.id ? speakingLineIndex : null}
 							/>
-							<PanelMeta
+							{!preview && <PanelMeta
 								panel={p}
 								comicId={comic.id}
 								canRedraw={finished}
@@ -245,12 +360,22 @@ export default function ComicReader() {
 								charCount={book.charCount}
 								edited={!!edited}
 								onReset={() => img && onReset(img)}
-							/>
+							/>}
 						</figure>
 					);
 				})}
 			</div>
 
+			{another && scene && (
+				<CreateAnotherSheet
+					bookId={book.id}
+					sceneId={scene.id}
+					initialPrompt={comic.userPrompt}
+					initialPanelCount={comic.requestedPanelCount}
+					onCreated={(id) => { setAnother(false); navigate(`../${id}`, { relative: 'path' }); }}
+					onClose={() => setAnother(false)}
+				/>
+			)}
 			<ConfirmSheet
 				open={confirm}
 				title="Delete this comic?"

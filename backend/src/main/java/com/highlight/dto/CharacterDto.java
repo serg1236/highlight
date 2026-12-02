@@ -1,6 +1,7 @@
 package com.highlight.dto;
 
 import com.highlight.entity.CharacterSex;
+import com.highlight.voice.dto.CharacterVoiceDto;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -30,4 +31,9 @@ public class CharacterDto {
 	private Long portraitId;
 
 	private List<ObservationDto> observations;
+
+	/**
+	 * The voice the character speaks with in narrated comics; null until it has one.
+	 */
+	private CharacterVoiceDto voice;
 }

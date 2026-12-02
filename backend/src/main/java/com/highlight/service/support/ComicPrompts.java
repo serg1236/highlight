@@ -11,10 +11,8 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 
 /**
  * Image prompts for comics. Both ask for one full-bleed illustration, at the start and again at the end, and strip
@@ -61,11 +59,49 @@ public final class ComicPrompts {
 	 *                       than their portrait
 	 * @param description    English looks of the character; null when unknown. Left out when a scene look replaces
 	 *                       the reference's clothing, because it describes that clothing
-	 * @param sceneLook      outfit, features and props in this scene ({@link #sceneLook}); null when the reference
+	 * @param sceneLook      outfit, features and props in this scene; null when the reference
 	 *                       already matches the scene
 	 */
 	public record Figure(String label, String pose, Integer referenceImage, boolean sceneReference,
-						 String description, String sceneLook) {
+						 String description, SceneLook sceneLook) {
+	}
+
+	/**
+	 * A character's look in one scene; {@link #of} gives null instead of one with every part blank.
+	 */
+	public record SceneLook(String outfit, String features, String props) {
+
+		public static SceneLook of(String outfit, String features, String props) {
+			return isBlank(outfit) && isBlank(features) && isBlank(props) ? null
+					: new SceneLook(outfit, features, props);
+		}
+
+		/**
+		 * The look as prompt text, e.g. "Outfit: a white nightgown. Features: bare feet. Carries: a candle."
+		 */
+		public String text() {
+			return joinParts(outfit, features, props);
+		}
+
+		String outfitText() {
+			return joinParts(outfit, null, null);
+		}
+
+		String detailsText() {
+			return joinParts(null, features, props);
+		}
+
+		boolean hasDetails() {
+			return !isBlank(features) || !isBlank(props);
+		}
+
+		private static String joinParts(String outfit, String features, String props) {
+			var parts = new ArrayList<String>();
+			addPart(parts, "Outfit", outfit);
+			addPart(parts, "Features", features);
+			addPart(parts, "Carries", props);
+			return String.join(" ", parts);
+		}
 	}
 
 	/**
@@ -79,18 +115,6 @@ public final class ComicPrompts {
 	public record PanelInput(PanelShot shot, String composition, String extras, List<Figure> figures,
 							 Integer backgroundImage, CameraFacing backgroundFacing, Integer anchorImage,
 							 String roomLayout, CameraFacing cameraFacing, String setting, String userChange) {
-	}
-
-	/**
-	 * A character's look in one scene, e.g. "Outfit: a white nightgown. Features: bare feet. Carries: a candle.";
-	 * null when every part is blank.
-	 */
-	public static String sceneLook(String outfit, String features, String props) {
-		var parts = new ArrayList<String>();
-		addPart(parts, "Outfit", outfit);
-		addPart(parts, "Features", features);
-		addPart(parts, "Carries", props);
-		return parts.isEmpty() ? null : String.join(" ", parts);
 	}
 
 	/**
@@ -245,7 +269,7 @@ public final class ComicPrompts {
 				? (extras.isEmpty() ? "No people at all." : "Only anonymous extras: " + input.extras() + ".")
 				: "Exactly these people, each once: " + String.join(", ", people) + extras + "."));
 		for (var figure : input.figures()) {
-			lookItem(figure).ifPresent(text -> items.add(new ChecklistItem("person-" + figure.label(), text)));
+			items.addAll(lookItems(figure));
 		}
 		var action = new StringBuilder("The panel shows: ").append(withLabels(input.composition()));
 		input.figures().forEach(figure -> action.append(" Person ").append(figure.label()).append(": ")
@@ -290,23 +314,53 @@ public final class ComicPrompts {
 				.toList();
 	}
 
-	private static Optional<String> lookItem(Figure figure) {
-		var label = figure.label();
-		var sceneLook = isBlank(figure.sceneLook()) ? null : figure.sceneLook().strip();
-		if (figure.referenceImage() != null) {
-			var image = figure.referenceImage() + 1;
-			if (figure.sceneReference()) {
-				return Optional.of("Person " + label + " looks like image " + image + ": the same face, hair, build, "
-								   + "clothing and props" + (sceneLook == null ? "." : ". " + sceneLook));
+	/**
+	 * What a review checks in one person's appearance, split so that right clothes cannot make up for a wrong face.
+	 * With a reference image the face item names only the image: a text such as "a thin nose" also fits other people.
+	 */
+	private static List<ChecklistItem> lookItems(Figure figure) {
+		var items = new ArrayList<ChecklistItem>();
+		var person = "Person " + figure.label();
+		var id = "person-" + figure.label();
+		var look = figure.sceneLook();
+		if (figure.referenceImage() == null) {
+			if (!isBlank(figure.description())) {
+				items.add(new ChecklistItem(id + "-look", person + ": " + figure.description().strip()));
 			}
-			return Optional.of(sceneLook == null
-					? "Person " + label + " looks like image " + image + ": the same face, hair, build and clothing."
-					: "Person " + label + " has the face, hair and build of image " + image + ". " + sceneLook);
+			if (look != null) {
+				addLookItems(items, id, person, look);
+			}
+			return items;
 		}
-		var looks = Stream.of(figure.description(), sceneLook).filter(text -> !isBlank(text)).map(String::strip)
-				.toList();
-		return looks.isEmpty() ? Optional.empty()
-				: Optional.of("Person " + label + ": " + String.join(" ", looks));
+		var image = "image " + (figure.referenceImage() + 1);
+		var face = person + " is the person of " + image + ": the same face, apparent age, hair, facial hair and build";
+		if (figure.sceneReference()) {
+			items.add(new ChecklistItem(id + "-face", face + "."));
+			items.add(new ChecklistItem(id + "-outfit", person + " wears the clothing of " + image + "."
+														+ (look == null || isBlank(look.outfit()) ? ""
+					: " " + look.outfitText())));
+			if (look != null && look.hasDetails()) {
+				items.add(new ChecklistItem(id + "-details", person + " has the features and props as " + image
+															 + " shows them. " + look.detailsText()));
+			}
+		} else if (look == null) {
+			items.add(new ChecklistItem(id + "-face", face + "."));
+			items.add(new ChecklistItem(id + "-outfit", person + " wears the clothing of " + image + "."));
+		} else {
+			items.add(new ChecklistItem(id + "-face", face + (isBlank(look.features()) ? "."
+					: ", except where the features in " + id + "-details say otherwise.")));
+			addLookItems(items, id, person, look);
+		}
+		return items;
+	}
+
+	private static void addLookItems(List<ChecklistItem> items, String id, String person, SceneLook look) {
+		if (!isBlank(look.outfit())) {
+			items.add(new ChecklistItem(id + "-outfit", person + ". " + look.outfitText()));
+		}
+		if (look.hasDetails()) {
+			items.add(new ChecklistItem(id + "-details", person + ". " + look.detailsText()));
+		}
 	}
 
 	/**
@@ -331,7 +385,7 @@ public final class ComicPrompts {
 	private static String figureLine(Figure figure) {
 		var label = figure.label();
 		var line = new StringBuilder();
-		var sceneLook = isBlank(figure.sceneLook()) ? null : figure.sceneLook();
+		var sceneLook = figure.sceneLook() == null ? null : figure.sceneLook().text();
 		if (figure.referenceImage() != null && figure.sceneReference()) {
 			line.append("Image ").append(figure.referenceImage()).append(" shows person ").append(label)
 					.append(" as they look in this scene: draw exactly this person, with the same face, hair, build, "

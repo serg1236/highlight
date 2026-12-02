@@ -28,9 +28,13 @@ interface Props {
 	onChange: (bubbles: Bubble[], initial?: boolean) => void;
 	/** A finished change worth saving: a move, resize or tail aim on release, a key press, or text on blur. */
 	onCommit: (bubbles: Bubble[]) => void;
+	/** Preview: bubbles show but cannot be selected, moved or edited. */
+	readOnly: boolean;
+	/** Line read aloud, whose bubble glows; null when none. */
+	speakingLineIndex: number | null;
 }
 
-export function BubbleLayer({ imageKey, lines, area, bubbles, onChange, onCommit }: Props) {
+export function BubbleLayer({ imageKey, lines, area, bubbles, onChange, onCommit, readOnly, speakingLineIndex }: Props) {
 	const ref = useRef<HTMLDivElement>(null);
 	const [size, setSize] = useState<{ w: number; h: number } | null>(null);
 	const fontsReady = useFontsReady();
@@ -67,6 +71,12 @@ export function BubbleLayer({ imageKey, lines, area, bubbles, onChange, onCommit
 	useEffect(() => {
 		if (frame && !bubbles) onChange(initialBubbles(lines, area, frame, imageKey), true);
 	}, [frame, bubbles, lines, area, imageKey, onChange]);
+
+	useEffect(() => {
+		if (!readOnly) return;
+		setSelected(null);
+		setEditing(null);
+	}, [readOnly]);
 
 	// Put the caret at the end of the text when editing starts.
 	useEffect(() => {
@@ -217,7 +227,7 @@ export function BubbleLayer({ imageKey, lines, area, bubbles, onChange, onCommit
 						const box = bubbleBox(editing === b.id ? { ...b, text: draft } : b, frame);
 						const p = bubblePaths(box.body, box.tip, b.seed);
 						return (
-							<g key={b.id}>
+							<g key={b.id} className={b.lineIndex === speakingLineIndex ? 'is-speaking' : undefined}>
 								<path d={p.body} fill="none" stroke={BUBBLE_INK} strokeWidth={stroke} strokeLinejoin="round" />
 								{p.tail && <path d={p.tail} fill="none" stroke={BUBBLE_INK} strokeWidth={stroke} strokeLinejoin="round" />}
 								<path d={p.body} fill={BUBBLE_FILL} />
@@ -237,8 +247,19 @@ export function BubbleLayer({ imageKey, lines, area, bubbles, onChange, onCommit
 					fontSize: box.fontPx,
 					lineHeight: LINE_HEIGHT,
 				};
+				const speaking = b.lineIndex === speakingLineIndex ? ' is-speaking' : '';
+				if (readOnly) {
+					return (
+						<div key={b.id} className={`lb lb--read${speaking}`}>
+							<div className="lb__body" style={{ left: box.body.x, top: box.body.y, width: box.body.w, height: box.body.h }} />
+							<div className="lb__text" style={textStyle}>
+								{box.lines.map((line, i) => <span key={i}>{line || ' '}</span>)}
+							</div>
+						</div>
+					);
+				}
 				return (
-					<div key={b.id} className={`lb${selected === b.id ? ' is-selected' : ''}${isEditing ? ' is-editing' : ''}`}>
+					<div key={b.id} className={`lb${selected === b.id ? ' is-selected' : ''}${isEditing ? ' is-editing' : ''}${speaking}`}>
 						<div
 							className="lb__body"
 							style={{ left: box.body.x, top: box.body.y, width: box.body.w, height: box.body.h }}

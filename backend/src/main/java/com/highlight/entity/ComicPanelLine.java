@@ -43,4 +43,10 @@ public class ComicPanelLine {
 	private Integer startOffset;
 
 	private Integer endOffset;
+
+	/**
+	 * How the line is said, as English audio directions separated by commas (e.g. "whispers, frightened"); null for a
+	 * neutral delivery.
+	 */
+	private String delivery;
 }

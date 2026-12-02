@@ -25,7 +25,7 @@ class LocationMergerTest {
 				new LocationSummary("Netherfield", List.of("large house")),
 				new LocationSummary("Netherfield Park", List.of()),
 				new LocationSummary("Longbourn", List.of(" ", "small estate")));
-		var synthesized = List.of(new SynthesizedLocation("Netherfield", List.of("Netherfield Park"),
+		var synthesized = List.of(new SynthesizedLocation(List.of(0, 1),
 				" Georgian country house "));
 		var expectedLocations = List.of(
 				new LocationSnapshot(BOOK_ID, "Netherfield", "Georgian country house"),
@@ -42,30 +42,53 @@ class LocationMergerTest {
 	}
 
 	@Test
-	void merge_defensiveAgainstModelMistakes() {
-		// given: an invented place, a name used twice, a blank name and description, a repeated location name
+	void merge_firstIdNamesTheLocation() {
+		// given
 		var summaries = List.of(
-				new LocationSummary("Meryton", List.of("market town")),
-				new LocationSummary("Meryton assembly rooms", List.of("crowded ballroom")),
-				new LocationSummary("Lucas Lodge", List.of()),
-				new LocationSummary(" ", List.of("ignored")));
-		var synthesized = List.of(
-				new SynthesizedLocation("Pemberley", List.of("Pemberley"), "grand estate"),
-				new SynthesizedLocation(" ", Arrays.asList("MERYTON", null, " "), " "),
-				new SynthesizedLocation("Meryton", List.of("Meryton", "Meryton assembly rooms"), "assembly hall"),
-				new SynthesizedLocation("meryton ", List.of("Lucas Lodge"), "town house"));
-		var expectedLocations = List.of(new LocationSnapshot(BOOK_ID, "Meryton", "market town"));
-		var expectedNames = Map.of("meryton", "Meryton", "meryton assembly rooms", "Meryton",
-				"lucas lodge", "Meryton");
+				new LocationSummary("the house", List.of("large house")),
+				new LocationSummary(" Netherfield ", List.of()));
+		var synthesized = List.of(new SynthesizedLocation(List.of(1, 0), " "));
+		var expected = List.of(new LocationSnapshot(BOOK_ID, "Netherfield", "large house"));
 
 		// when
 		var actual = merger.merge(BOOK_ID, summaries, synthesized);
 
 		// then
-		assertEquals(expectedLocations, snapshots(actual.locations()));
-		assertEquals(expectedNames, names(actual.byName()));
-		assertEquals("Meryton", actual.find(" Meryton Assembly Rooms ").getName());
-		assertEquals(null, actual.find(null));
+		assertEquals(expected, snapshots(actual.locations()));
+	}
+
+	@Test
+	void merge_unknownRepeatedOrMissingIds_shouldBeIgnored() {
+		// given
+		var summaries = List.of(
+				new LocationSummary("Meryton", List.of("market town")),
+				new LocationSummary("Lucas Lodge", List.of()));
+		var synthesized = List.of(
+				new SynthesizedLocation(List.of(7, -1), "an invented place"),
+				new SynthesizedLocation(Arrays.asList(0, null), null),
+				new SynthesizedLocation(List.of(0), "the same place again"),
+				new SynthesizedLocation(List.of(), "no place"));
+		var expected = Map.of("meryton", "Meryton", "lucas lodge", "Lucas Lodge");
+
+		// when
+		var actual = merger.merge(BOOK_ID, summaries, synthesized);
+
+		// then
+		assertEquals(expected, names(actual.byName()));
+	}
+
+	@Test
+	void merge_locationsFoundByAnyNameIgnoringCase() {
+		// given
+		var summaries = List.of(new LocationSummary("Meryton", List.of()),
+				new LocationSummary("Meryton assembly rooms", List.of()));
+		var synthesized = List.of(new SynthesizedLocation(List.of(0, 1), "market town"));
+
+		// when
+		var actual = merger.merge(BOOK_ID, summaries, synthesized).find(" Meryton Assembly Rooms ");
+
+		// then
+		assertEquals("Meryton", actual.getName());
 	}
 
 	@Test

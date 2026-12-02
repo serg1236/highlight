@@ -18,6 +18,7 @@ import com.highlight.service.PortraitService;
 import com.highlight.service.support.*;
 import com.highlight.service.support.ComicPrompts.Figure;
 import com.highlight.service.support.ComicPrompts.PanelInput;
+import com.highlight.service.support.ComicPrompts.SceneLook;
 import com.highlight.service.support.ComicScene.Member;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -38,7 +39,8 @@ import java.util.stream.Stream;
 /**
  * Generates comics. The request picks the scene (from a prompt, with one Claude call) and queues a job on the comic
  * executor. The job writes the script with its continuity sheet (the locations with their room layouts, the location
- * and camera side of every panel, each character's look in the scene). The {@link BackgroundPlanner} picks the empty
+ * and camera side of every panel, each character's look in the scene), and the {@link ScriptReviewLoop} checks and
+ * repairs its dialog. The {@link BackgroundPlanner} picks the empty
  * plates to draw, one per view the panels need, and the plate and anchor panel of every panel. The plates are drawn
  * while the job waits for the portraits of the visible characters at the scene's offset (a plate of a secondary side
  * from its location's primary plate), then a scene look for every character whose portrait does not fit the scene,
@@ -112,6 +114,8 @@ public class ComicServiceImpl implements ComicService {
 
 	private final QuietRegionFinder quietRegionFinder;
 
+	private final ScriptReviewLoop scriptReviewLoop;
+
 	private final PanelReviewLoop reviewLoop;
 
 	private final CostCalculator costCalculator;
@@ -134,7 +138,8 @@ public class ComicServiceImpl implements ComicService {
 							PortraitSubjectLoader subjectLoader, SceneSelectionClient selectionClient,
 							ComicScriptClient scriptClient, ImageGenerationClient imageClient,
 							PortraitService portraitService, ImageStorage imageStorage, QuoteLocator quoteLocator,
-							FrameDetector frameDetector, QuietRegionFinder quietRegionFinder, PanelReviewLoop reviewLoop,
+							FrameDetector frameDetector, QuietRegionFinder quietRegionFinder,
+							ScriptReviewLoop scriptReviewLoop, PanelReviewLoop reviewLoop,
 							CostCalculator costCalculator, ComicProperties comicProperties,
 							ApplicationEventPublisher eventPublisher,
 							@Qualifier(AppConfig.COMIC_EXECUTOR) Executor comicExecutor,
@@ -162,6 +167,7 @@ public class ComicServiceImpl implements ComicService {
 		this.quoteLocator = quoteLocator;
 		this.frameDetector = frameDetector;
 		this.quietRegionFinder = quietRegionFinder;
+		this.scriptReviewLoop = scriptReviewLoop;
 		this.reviewLoop = reviewLoop;
 		this.costCalculator = costCalculator;
 		this.comicProperties = comicProperties;
@@ -377,6 +383,7 @@ public class ComicServiceImpl implements ComicService {
 					.sourceEnd(panel.getSourceEnd())
 					.locationIndex(panel.getLocationIndex())
 					.cameraFacing(panel.getCameraFacing())
+					.narration(panel.getNarration())
 					.build());
 			panelCharacterRepository.saveAll(figures.getOrDefault(panel.getId(), List.of()).stream()
 					.map(figure -> ComicPanelCharacter.builder()
@@ -397,6 +404,7 @@ public class ComicServiceImpl implements ComicService {
 							.text(line.getText())
 							.startOffset(line.getStartOffset())
 							.endOffset(line.getEndOffset())
+							.delivery(line.getDelivery())
 							.build())
 					.toList());
 		}
@@ -495,9 +503,9 @@ public class ComicServiceImpl implements ComicService {
 					scene.endOffset() - scene.startOffset());
 			var bookLooks = new HashMap<Long, Optional<String>>();
 			var script = writeScript(comic, scene, sceneText, bookLooks);
-			saveLocations(comic, scene, script.result());
-			var panels = savePanels(comic, scene, sceneText, script.result());
-			var looks = saveLooks(comic, scene, script.result());
+			saveLocations(comic, scene, script);
+			var panels = savePanels(comic, scene, sceneText, script);
+			var looks = saveLooks(comic, scene, script);
 			comic = requireComic(comicId);
 			comic.setScriptModel(scriptClient.model());
 			comicRepository.save(comic);
@@ -641,10 +649,12 @@ public class ComicServiceImpl implements ComicService {
 	}
 
 	/**
+	 * Writes the script and has the {@link ScriptReviewLoop} check and repair its dialog.
+	 *
 	 * @param bookLooks the book's looks of characters by id, filled for the cast and reused for the panels
 	 */
-	private ExtractionResponse<ComicScript> writeScript(Comic comic, ComicScene scene, String sceneText,
-														Map<Long, Optional<String>> bookLooks) {
+	private ComicScript writeScript(Comic comic, ComicScene scene, String sceneText,
+									Map<Long, Optional<String>> bookLooks) {
 		var contextChars = comicProperties.contextChars();
 		var beforeStart = Math.max(0, scene.startOffset() - contextChars);
 		var before = contentRepository.findExcerpt(comic.getBookId(), beforeStart, scene.startOffset() - beforeStart);
@@ -663,7 +673,8 @@ public class ComicServiceImpl implements ComicService {
 				BigDecimal.ZERO);
 		log.info("Comic script written: comicId={}, sceneId={}, panels={}", comic.getId(), scene.sceneId(),
 				response.result().panels().size());
-		return response;
+		return scriptReviewLoop.improve(new ScriptReviewLoop.Request(comic.getId(), comic.getBookId(), input,
+				response.result()));
 	}
 
 	/**
@@ -680,6 +691,7 @@ public class ComicServiceImpl implements ComicService {
 		for (var i = 0; i < script.panels().size(); i++) {
 			var scripted = script.panels().get(i);
 			var source = locate(sceneText, scene.startOffset(), scripted.sourceQuote(), comic.getId(), i);
+			var narration = locate(sceneText, scene.startOffset(), scripted.narration(), comic.getId(), i);
 			var panel = panelRepository.save(ComicPanel.builder()
 					.comicId(comic.getId())
 					.panelIndex(i)
@@ -693,6 +705,7 @@ public class ComicServiceImpl implements ComicService {
 					.sourceEnd(source.end())
 					.locationIndex(scripted.location() == null ? 0 : scripted.location())
 					.cameraFacing(scripted.cameraFacing())
+					.narration(blankToNull(narration.text()))
 					.build());
 			var figures = figures(panel, scripted.characters(), resolve, names, scriptLooks, comic.getId());
 			panelCharacterRepository.saveAll(figures);
@@ -830,6 +843,7 @@ public class ComicServiceImpl implements ComicService {
 					.text(located.text())
 					.startOffset(located.start())
 					.endOffset(located.end())
+					.delivery(blankToNull(line.delivery()))
 					.build());
 		}
 		return lines;
@@ -960,7 +974,7 @@ public class ComicServiceImpl implements ComicService {
 					.orElseThrow(() -> new IllegalStateException("Comic look " + lookId + " not found"));
 			look.setStatus(ImageStatus.GENERATING);
 			look = lookRepository.save(look);
-			var text = sceneLook(look);
+			var text = sceneLook(look).text();
 			GeneratedImage image;
 			if (look.isBodyDiffers()) {
 				image = imageClient.generateWith(model.name(), ComicPrompts.lookFromText(style.getPrompt(), text));
@@ -1011,8 +1025,8 @@ public class ComicServiceImpl implements ComicService {
 		}
 	}
 
-	private static String sceneLook(ComicCharacterLook look) {
-		return ComicPrompts.sceneLook(look.getOutfit(), look.getFeatures(), look.getProps());
+	private static SceneLook sceneLook(ComicCharacterLook look) {
+		return SceneLook.of(look.getOutfit(), look.getFeatures(), look.getProps());
 	}
 
 	/**
@@ -1483,6 +1497,7 @@ public class ComicServiceImpl implements ComicService {
 						.sourceQuote(panel.getSourceQuote())
 						.sourceStart(panel.getSourceStart())
 						.sourceEnd(panel.getSourceEnd())
+						.narration(panel.getNarration())
 						.characters(characters.getOrDefault(panel.getId(), List.of()).stream()
 								.map(ComicServiceImpl::toCharacterDto).toList())
 						.lines(lines.getOrDefault(panel.getId(), List.of()).stream()
@@ -1615,6 +1630,7 @@ public class ComicServiceImpl implements ComicService {
 				.text(line.getText())
 				.startOffset(line.getStartOffset())
 				.endOffset(line.getEndOffset())
+				.delivery(line.getDelivery())
 				.build();
 	}
 

@@ -26,10 +26,11 @@ import java.util.stream.Collectors;
 
 /**
  * The check-and-repair loop of one panel image ({@code highlight.comic.review}). Each drawing is reviewed against the
- * panel's checklist; a drawing with no critical failure and at least {@code acceptScore} is kept. Otherwise the next
+ * panel's checklist and scored by its failed checks ({@link PanelReview#score()}); a drawing with no critical failure
+ * and at least {@code acceptScore} is kept. Otherwise the next
  * attempt edits the drawing when the review names one fix, or draws the panel again told the faults, until
  * {@code maxAttempts} drawings or the comic's {@code maxImageCostPerComic}. The best drawing is kept: one without a
- * critical failure beats one with, then the higher score wins. A review that fails ends the loop with the drawings
+ * critical failure beats one with, then the smaller penalty wins. A review that fails ends the loop with the drawings
  * so far, so a panel never fails because of its review; a drawing that fails after the first one ends it too.
  */
 @Slf4j
@@ -225,10 +226,14 @@ public class PanelReviewLoop {
 		return "verdict=redraw, faults=" + String.join("; ", faults(review));
 	}
 
+	/**
+	 * One line per check, passed ones included, with what the review compared, so a wrong verdict can be explained.
+	 */
 	private static String summary(PanelReview review) {
 		return review.checks().stream()
 				.map(check -> check.id() + ": " + (check.pass() ? "PASS"
-						: "FAIL " + check.severity() + (isBlank(check.note()) ? "" : " - " + check.note().strip())))
+						: "FAIL " + check.severity() + (isBlank(check.note()) ? "" : " - " + check.note().strip()))
+							  + (isBlank(check.comparison()) ? "" : " [" + check.comparison().strip().replaceAll("\\s+", " ") + "]"))
 				.collect(Collectors.joining("\n"));
 	}
 
@@ -256,9 +261,9 @@ public class PanelReviewLoop {
 
 		int rank() {
 			if (review == null) {
-				return -1;
+				return Integer.MIN_VALUE;
 			}
-			return review.score() + (review.hasCriticalFailure() ? 0 : NO_CRITICAL_BONUS);
+			return -review.penalty() + (review.hasCriticalFailure() ? 0 : NO_CRITICAL_BONUS);
 		}
 	}
 }

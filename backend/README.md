@@ -37,6 +37,13 @@ offset as reference images. Panels contain no text: each panel stores its dialog
 draws the speech bubbles. The reader's edits to the bubbles (text, position, size, tail) or to the caption lines are
 saved per image version.
 
+**Narration** reads a READY comic aloud on request. The script also gives each panel a short narrator's passage from
+the book (spoken only, never lettered) and each line a delivery such as "whispers, frightened". On request, ElevenLabs
+turns every segment (a panel's narration, a dialog line) into its own clip, in the voice of the speaking character, so
+the frontend can light up each bubble while its clip plays. Each character's voice is chosen by Claude (Haiku by default) from
+the ElevenLabs voice library by the voices' descriptions, from what the book says about the character or a user's wish,
+and can be heard, removed and chosen again on the character page. Narration is off until `ELEVENLABS_API_KEY` is set.
+
 For AI/agent conventions (rules, skills), see [`CLAUDE.md`](../CLAUDE.md).
 
 ## Behavior
@@ -141,32 +148,46 @@ For AI/agent conventions (rules, skills), see [`CLAUDE.md`](../CLAUDE.md).
         - **Scene pass** (`EXTRACTING_SCENES`), in parallel: one **scene call** ([
           `ClaudeSceneExtractionClient`](src/main/java/com/highlight/ai/ClaudeSceneExtractionClient.java)) per small
           chunk. Calls run in waves of up to `scene-parallelism` chunks on a per-book thread pool (`scene-<bookId>-N`).
-          Each call receives the complete character roster from the first pass and the location names used by earlier
-          waves. Results are applied in chunk order, so `chunksDone` advances in steps of up to one wave. If a call
+          Each call receives the complete character roster from the first pass, the location names used by earlier
+          waves and the last 3,000 characters of book text before its chunk, which tell it whether the chunk opens
+          inside a scene. Results are applied in chunk order, so `chunksDone` advances in steps of up to one wave. If a call
           fails, the rest of its wave is cancelled and the book is marked `FAILED`. The character merge and world
           synthesis below also run while the status is `EXTRACTING_SCENES`. It returns scenes (start/end quotes,
           summary, characters present, location, time, timeline shift) and up to 8 setting clues. Chunks are kept small
           because the model reports far fewer scenes than there are in a long excerpt. Each scene later drives a
-          background, so the prompt asks for a new scene at every change of place or time and at every chapter marker,
-          and it skips non-narrative text such as epigraphs.
+          background, so the prompt asks for a new scene at every change of place, time or people. A chapter break alone
+          does not end a scene: a scene may go on into the next chapter and then keeps the chapter it starts in.
+          Non-narrative text (title page, copyright notice, epigraph, preface) is reported as an entry of its own, so
+          that the entries cover the whole excerpt, and is not stored.
+        - **Coverage check**: [`SceneExtractor`](src/main/java/com/highlight/service/support/SceneExtractor.java)
+          locates the reported entries and looks for text none of them covers ([
+          `SceneCoverage`](src/main/java/com/highlight/service/support/SceneCoverage.java)). Each gap of at
+          least 2,000 characters is logged as `Text not covered by scenes, asking again` and sent once more on its own;
+          its scenes are merged in reading order. A non-narrative entry longer than 5,000 characters is not believed. A
+          gap that stays open, or whose call returns no usable result, is logged as a warning and does not fail the
+          book; `Extraction finished` logs the `sceneCoverage` percentage. Gap calls add to tokens and cost, not to
+          `chunksDone`.
 
        Descriptions and location names are always in English, while quotes stay in the book's language.
     3. [`QuoteLocator`](src/main/java/com/highlight/service/support/QuoteLocator.java) resolves each quote to offsets:
        an exact match first, then one tolerant of case, whitespace, quote marks and dashes. Character observation
        quotes also fall back to an approximate match: the longest run of consecutive words shared with the text (words
        whose endings differ still match), covering at least three words and half of the quote. Each such match is
-       logged as `Quote matched approximately`; scene and setting quotes don't use this fallback.
+       logged as `Quote matched approximately`. Scene start and end quotes use the same fallback ([
+       `SceneLocator`](src/main/java/com/highlight/service/support/SceneLocator.java)); setting quotes don't.
     4. When there is more than one chunk, one more Haiku call groups the per-chunk characters into people.
     5. [`CharacterMerger`](src/main/java/com/highlight/service/support/CharacterMerger.java) assembles the final
        characters. A character's sex is the one known value its per-chunk candidates agree on, or `UNDEFINED` if none is
        known or they conflict.
-    6. One **world synthesis** call turns all setting clues and location names into the book setting and merges location
-       names that refer to the same place. [
+    6. One **world synthesis** call turns all setting clues and location names into the book setting, groups location
+       names that mean the same place (parallel scene calls name one place differently) and writes one visual
+       description per place. It refers to the names by id and never repeats them. [
        `LocationMerger`](src/main/java/com/highlight/service/support/LocationMerger.java) builds the locations and
        treats the answer defensively.
     7. [`SceneAssembler`](src/main/java/com/highlight/service/support/SceneAssembler.java) builds the scenes: offsets
        from the start and end quotes (falling back to the next scene's start or the chunk end), a first scene marked as
-       continuing joins the previous chunk's last scene, and character names are matched to canonical names or aliases.
+       continuing joins the previous chunk's last scene (also across a chapter break; not when that chunk reported no
+       scenes or more than 2,000 characters lie between them), and character names are matched to canonical names or aliases.
        Names matching no character or several are skipped with a warning.
     8. The language reported by most chunks replaces the book's metadata `language` when it differs. A metadata value
        that already names that language, such as `en-US` or `English` for `en`, is kept.
@@ -224,6 +245,15 @@ For AI/agent conventions (rules, skills), see [`CLAUDE.md`](../CLAUDE.md).
        through the beta endpoint with server-side refusal fallbacks (`fallbacks: "default"`), so a scene the model's
        safety classifiers decline can still be answered by a fallback model. A script with the wrong panel count, no
        location, a location without description or a panel naming an unknown location fails the comic.
+       Still `SCRIPTING`, [`ScriptReviewLoop`](src/main/java/com/highlight/service/support/ScriptReviewLoop.java) then
+       has a second Sonnet call ([
+       `ClaudeScriptReviewClient`](src/main/java/com/highlight/ai/ClaudeScriptReviewClient.java)) read the comic the way
+       its reader meets it ([`ScriptTranscript`](src/main/java/com/highlight/service/support/ScriptTranscript.java):
+       pictures and dialog, with notes on lines that are far apart, out of order or not in the scene) next to the scene
+       text. Dialog that breaks, such as a question without its answer or two distant lines that read as one
+       exchange, is written again by the script model, up to `script-review.max-repairs` times, and the script with the
+       fewest breaks is kept. A failed review or repair is logged and never fails the comic. A redraw copies the script
+       and skips the review.
     3. Character names in the script are matched to the scene's cast first, then to the whole book, by canonical name
        or alias. A name that matches nothing stays on the panel without a reference image and is logged. Dialog lines
        and source quotes are located in the scene text: an exact or tolerant match takes the wording from the book; an
@@ -261,12 +291,15 @@ For AI/agent conventions (rules, skills), see [`CLAUDE.md`](../CLAUDE.md).
     7. **Check and repair** ([`PanelReviewLoop`](src/main/java/com/highlight/service/support/PanelReviewLoop.java),
        when `highlight.comic.review.enabled`): every drawn panel is reviewed by Claude with vision
        ([`ClaudePanelReviewClient`](src/main/java/com/highlight/ai/ClaudePanelReviewClient.java)) against a checklist
-       built from its script: who is in it and how each looks, the action, the camera's wall and room layout, and no
-       text, frame or malformed bodies. Each item passes or fails as CRITICAL, MAJOR or MINOR. A drawing with no
-       critical failure and at least `accept-score` is kept. Otherwise the next attempt edits the drawing when the
+       built from its script: who is in it, each person's face, outfit and details (features and props) as separate
+       items, the action, the camera's wall and room layout, and no text, frame or malformed bodies. Faces and outfits
+       are compared with the reference image, not with their description. Each item passes or fails as CRITICAL, MAJOR
+       or MINOR, and the score is computed from the failures: 100 less 50, 25 or 5 points each, at least 0. A drawing
+       with no critical failure and at least `accept-score` is kept; at 80 that is no major failure either and at most
+       four minor ones. Otherwise the next attempt edits the drawing when the
        review names one fix (clothing, a prop, removing text or a frame), or draws the panel again told the faults,
        up to `max-attempts` drawings per panel, or until the comic's image cost reaches `max-image-cost-per-comic`.
-       The best drawing is kept (no critical failure first, then the higher score). A failed review keeps the drawing
+       The best drawing is kept (no critical failure first, then the fewest points lost). A failed review keeps the drawing
        unreviewed; a panel never fails because of its review. Every attempt is stored in `comic_panel_attempt` with
        its score, verdicts, fix and costs, but only the kept drawing is stored as a file. A regenerated panel goes
        through the same loop.
@@ -282,6 +315,49 @@ For AI/agent conventions (rules, skills), see [`CLAUDE.md`](../CLAUDE.md).
        the comic is `READY` or `FAILED` (**409** otherwise).
     10. Files are `<root>/book<bookId>/comic_<comicId>_bg_<location>_<facing>.<ext>`, `comic_<comicId>_look_<characterId>.<ext>` and
        `comic_<comicId>_p<index>_v<version>.<ext>`.
+- **Narration** ([`NarrationServiceImpl`](src/main/java/com/highlight/voice/service/impl/NarrationServiceImpl.java),
+  package [`voice`](src/main/java/com/highlight/voice)):
+    1. The script writes `narration` per panel (a verbatim passage of the scene's narration, required for a panel
+       without dialog, located in the book like the other quotes) and `delivery` per line (1–2 English audio
+       directions). Comics scripted before this have neither and play with neutral delivery.
+    2. `GET /api/comics/{id}/narration` builds the segments in playback order
+       ([`NarrationSegments`](src/main/java/com/highlight/voice/service/support/NarrationSegments.java)): per panel its
+       narration, then its lines. A line says what the lettering of the panel's current image says, so edits change
+       it; an emptied line is skipped. Each segment's SHA-256 of voice, model, delivery and text is compared with its
+       clip's (`comic_audio_clip`): no clip is `MISSING`, a different hash `STALE`.
+    3. `POST` (only for a READY comic, and only with an API key; **409** otherwise) casts voices, queues a clip for
+       every missing, stale or failed segment, deletes clips of segments that are gone, and runs one ElevenLabs call
+       per clip on the `speech-N` executor (`highlight.voice.parallelism`). When speaking characters have no voice
+       and casting is enabled, the comic is `CASTING` first: on the single `voice-casting-1` thread (so characters of
+       one book never get the same voice),
+       [`AiVoiceCaster`](src/main/java/com/highlight/voice/service/support/AiVoiceCaster.java) casts them all at once:
+       Claude (`highlight.voice.casting.model`) plans 1–3 searches per character from its name, sex, appearance and
+       role observations, the book's setting and language, and up to 5 of its lines in the comic;
+       `GET /v1/shared-voices` runs them, most used voices first (never filtered by language: any voice speaks any
+       language, and Eleven v4 does not carry a voice's accent into another language), leaving out the narrator's
+       voice and voices of the book's other characters; while fewer than `min-candidates` voices are found, looser
+       searches add more (the first search without its text, then by gender alone); Claude then chooses one candidate per
+       character by its description and writes a greeting in the book's language. The voice is added to the account
+       (`POST /v1/voices/add/{owner}/{voice}`) and saved on `book_character` with its name, description, reason and
+       greeting. Characters still without a voice, also when casting fails, get one from
+       [`VoiceCaster`](src/main/java/com/highlight/voice/service/support/VoiceCaster.java): the voice of its sex's pool
+       that the fewest other characters of the book have; `UNDEFINED` sex uses the neutral pool. A speaker outside the
+       catalogue gets a neutral voice chosen by name, narration the narrator's voice.
+    4. [`ElevenLabsSpeechClient`](src/main/java/com/highlight/voice/ai/ElevenLabsSpeechClient.java) sends the delivery
+       as audio tags in front of the text (`[whispers] [frightened] ...`) to
+       `/v1/text-to-speech/{voice}/with-timestamps` and takes the clip's duration from the character alignment.
+       A failed call marks only that clip `FAILED`; voicing again retries it. Clips queued or generating at a restart
+       are marked `FAILED` by [`InterruptedVoiceRecovery`](src/main/java/com/highlight/voice/service/support/InterruptedVoiceRecovery.java).
+    5. Files are `<root>/book<bookId>/comic_<comicId>_p<index>_n.mp3` (narration) and `comic_<comicId>_p<index>_l<line>.mp3`,
+       overwritten when regenerated and removed with the comic. Each clip stores its billed characters and cost
+       (`highlight.voice.pricing`); it is not added to the comic's or book's totals.
+- **Character voices** ([`CharacterVoiceServiceImpl`](src/main/java/com/highlight/voice/service/impl/CharacterVoiceServiceImpl.java)):
+  `POST /api/characters/{id}/voice` (optional `prompt`) has `AiVoiceCaster` choose a different voice synchronously
+  (up to a minute; **409** without an API key or with casting off, **502** when no voice fits);
+  `DELETE` forgets the voice (the ElevenLabs account is left as it is), so the character's clips go stale and the next
+  voicing casts it again; `GET .../voice/sample` synthesizes the greeting (or `highlight.voice.default-greeting`) on
+  first play and keeps it as `<root>/book<bookId>/char_<characterId>_voice_<hash>.mp3`. Casting tokens are logged,
+  not priced.
 - **Cost:** after every call, [`CostCalculator`](src/main/java/com/highlight/service/support/CostCalculator.java) prices
   the API-reported `input_tokens` / `output_tokens` (thinking included) with the configured rates. A call whose prompt
   exceeds `long-context-threshold` is priced entirely at the long-context rates. Totals accumulate on the book as the
@@ -318,14 +394,14 @@ For AI/agent conventions (rules, skills), see [`CLAUDE.md`](../CLAUDE.md).
 | `highlight.anthropic.model`                                              | Model for extraction and merge (`ANTHROPIC_MODEL`, default `claude-haiku-5-5`)                                                     |
 | `highlight.anthropic.max-tokens`                                         | Output cap per call, thinking included (no env-var override, `32000`)                                                              |
 | `highlight.anthropic.effort.character`                                   | Effort for character extraction and the character merge, `low`/`medium`/`high`/`xhigh`/`max` (no env-var override, `medium`)       |
-| `highlight.anthropic.effort.scene`                                       | Effort for scene extraction and the world synthesis, same values (no env-var override, `low`)                                      |
+| `highlight.anthropic.effort.scene`                                       | Effort for scene extraction and the world synthesis, same values (no env-var override, `medium`)                                   |
 | `highlight.anthropic.timeout`                                            | Per-request timeout (no env-var override, `5m`)                                                                                    |
 | `highlight.anthropic.max-retries`                                        | SDK retries for transient errors (no env-var override, `2`)                                                                        |
 | `highlight.anthropic.pricing.input` / `output`                           | USD per 1M tokens for prompts up to the threshold (no env-var override, `0.10` / `0.50`)                                           |
 | `highlight.anthropic.pricing.long-context-threshold`                     | Input tokens above which long-context rates apply (no env-var override, `100000`)                                                  |
 | `highlight.anthropic.pricing.long-context-input` / `long-context-output` | USD per 1M tokens above the threshold (no env-var override, `0.50` / `2.50`)                                                       |
 | `highlight.extraction.chunk-max-tokens`                                  | Estimated book tokens per character call, 1,000–900,000 (no env-var override, `70000`)                                             |
-| `highlight.extraction.scene-chunk-max-tokens`                            | Estimated book tokens per scene call, 1,000–900,000; smaller finds more scenes (no env-var override, `20000`)                      |
+| `highlight.extraction.scene-chunk-max-tokens`                            | Estimated book tokens per scene call, 1,000–900,000; smaller finds more scenes (no env-var override, `10000`)                      |
 | `highlight.extraction.concurrent-books`                                  | Books extracted in parallel (no env-var override, `2`)                                                                             |
 | `highlight.extraction.scene-parallelism`                                 | Concurrent scene calls per book; at most `concurrent-books × scene-parallelism` model calls run at once (no env-var override, `4`) |
 | `highlight.image.api-key`                                                | **Required**: Gemini API key (`GEMINI_API_KEY`)                                                                                    |
@@ -346,13 +422,33 @@ For AI/agent conventions (rules, skills), see [`CLAUDE.md`](../CLAUDE.md).
 | `highlight.comic.max-backgrounds`                                        | Empty-location plates per comic, 1–4: one per place and camera side the wider panels show (`COMIC_MAX_BACKGROUNDS`, default `4`)  |
 | `highlight.comic.image.model`                                            | Image model of new comics: background, scene looks and panels (`GEMINI_COMIC_IMAGE_MODEL`, default `gemini-3-pro-image`); must be listed in `models`, or the app does not start |
 | `highlight.comic.image.models[*].name` / `.pricing.input` / `.pricing.output` | Image models a comic may be drawn with (a redraw can pick one) and their USD per 1M tokens (no env-var override; `gemini-3.1-flash-image` `0.30` / `30.00`, `gemini-3-pro-image` `2.00` / `120.00`, the Pro rates from third-party listings: check ai.google.dev/pricing) |
+| `highlight.comic.script-review.enabled`                                  | Check the dialog of every new script and repair it (`COMIC_SCRIPT_REVIEW_ENABLED`, default `true`)                                  |
+| `highlight.comic.script-review.model` / `.effort`                        | Claude model that reviews scripts (`ANTHROPIC_COMIC_SCRIPT_REVIEW_MODEL`, default `claude-sonnet-5-5`) and its effort (no env-var override, `medium`) |
+| `highlight.comic.script-review.pricing.*`                                | USD per 1M tokens of the script review model, same fields as `anthropic.pricing` (no env-var override, `2.00` / `10.00`)            |
+| `highlight.comic.script-review.max-repairs`                              | Repairs of one script, 0–3; `0` only logs the review (no env-var override, `2`)                                                     |
 | `highlight.comic.review.enabled`                                         | Check every drawn panel and edit or redraw it (`COMIC_REVIEW_ENABLED`, default `true`)                                              |
-| `highlight.comic.review.model` / `.effort`                               | Claude model with vision that reviews panels (`ANTHROPIC_COMIC_REVIEW_MODEL`, default `claude-sonnet-5-5`) and its effort (no env-var override, `low`) |
+| `highlight.comic.review.model` / `.effort`                               | Claude model with vision that reviews panels (`ANTHROPIC_COMIC_REVIEW_MODEL`, default `claude-sonnet-5-5`) and its effort (no env-var override, `medium`) |
 | `highlight.comic.review.pricing.*`                                       | USD per 1M tokens of the review model, same fields as `anthropic.pricing` (no env-var override, `2.00` / `10.00`)                  |
 | `highlight.comic.review.max-attempts`                                    | Drawings per panel, the first included, 1–5 (no env-var override, `3`)                                                             |
 | `highlight.comic.review.accept-score`                                    | Least review score (0–100) of a drawing without critical failures that is kept at once (no env-var override, `80`)                 |
 | `highlight.comic.review.max-image-cost-per-comic`                        | No more attempts once the comic's image cost reaches this many USD; `0` means no limit (no env-var override, `1.50`)               |
 | `highlight.storage.root`                                                 | Folder for image files, one `book<id>` folder per book (`STORAGE_ROOT`, default `./data`)                                          |
+| `highlight.voice.api-key`                                                | ElevenLabs API key; narration is off while empty (`ELEVENLABS_API_KEY`, default empty)                                             |
+| `highlight.voice.base-url`                                               | ElevenLabs endpoint (`ELEVENLABS_BASE_URL`, default `https://api.elevenlabs.io`)                                                   |
+| `highlight.voice.model`                                                  | Speech model; must support audio tags (`ELEVENLABS_MODEL`, default `eleven_v4`)                                                    |
+| `highlight.voice.output-format`                                          | Audio format of the clips (no env-var override, `mp3_44100_128`)                                                                   |
+| `highlight.voice.timeout`                                                | Timeout of one speech call (no env-var override, `2m`)                                                                             |
+| `highlight.voice.parallelism`                                            | Speech calls at once across all comics; keep under the plan's concurrency limit (`ELEVENLABS_PARALLELISM`, default `3`)            |
+| `highlight.voice.pricing.per-thousand-characters`                        | USD per 1000 characters sent (`ELEVENLABS_PRICE_PER_1K_CHARS`, default `0.10`)                                                     |
+| `highlight.voice.narrator-voice-id`                                      | Voice of the narrator; **required** with an API key (`ELEVENLABS_NARRATOR_VOICE`, default `JBFqnCBsd6RMkjVDRZzb`, George)          |
+| `highlight.voice.voices.male` / `.female` / `.neutral`                   | Fallback voice pools (`id`, `name`) characters are cast from by sex when Claude cannot cast them; each **required** non-empty with an API key (no env-var override; premade ElevenLabs voices, check them with `GET /v2/voices`) |
+| `highlight.voice.casting.enabled`                                        | Claude chooses voices from the ElevenLabs voice library; `false` casts only from the pools (`VOICE_CASTING_ENABLED`, default `true`; library voices need a paid ElevenLabs plan) |
+| `highlight.voice.casting.model`                                          | Claude model that plans the searches and chooses the voice (`ANTHROPIC_VOICE_MODEL`, default `claude-haiku-5-5`; `claude-sonnet-5-5` may judge subtle fits better at ~20× the token price) |
+| `highlight.voice.casting.effort`                                         | Effort of both casting calls (no env-var override, `medium`)                                                                       |
+| `highlight.voice.casting.search-page-size`                               | Voices fetched per library search, at most 100 (no env-var override, `20`)                                                         |
+| `highlight.voice.casting.min-candidates`                                 | Looser searches run while a character has fewer voices than this; at most `max-candidates` (no env-var override, `10`)           |
+| `highlight.voice.casting.max-candidates`                                 | Voices offered to Claude per character (no env-var override, `25`)                                                                 |
+| `highlight.voice.default-greeting`                                       | Test phrase of a voice without a greeting; `%s` is the name (no env-var override, `Hi! My name is %s.`)                            |
 
 Keep all three `pricing` blocks in sync with the configured models; check the image rates against ai.google.dev/pricing.
 The art style is not a config key: it is the `prompt` of the `image_style` row with the lowest id, seeded by
@@ -366,7 +462,7 @@ From this directory:
 mvn -B clean verify
 ```
 
-Tests need no database or API key; the Claude and Gemini clients are tested against WireMock.
+Tests need no database or API key; the Claude, Gemini and ElevenLabs clients are tested against WireMock.
 
 ## Runtime
 
@@ -380,6 +476,7 @@ export DB_PASSWORD=...
 export ANTHROPIC_API_KEY=...
 export GEMINI_API_KEY=...
 export STORAGE_ROOT=/path/to/images
+export ELEVENLABS_API_KEY=...   # optional: enables narration
 java -jar target/highlight-backend-0.0.1-SNAPSHOT.jar
 ```
 
@@ -425,15 +522,25 @@ curl -X POST -H 'Content-Type: application/json' -d '{"prompt":"first meeting of
 curl http://localhost:8080/api/comics/1
 ```
 
+```bash
+curl -X POST http://localhost:8080/api/comics/1/narration
+```
+
+```bash
+curl http://localhost:8080/api/comics/1/narration
+```
+
 `mvn -B spring-boot:run` works as a local-dev shortcut. A typical 100–120k-word novel takes 2–3 character chunks plus
-5–10 scene chunks (`chunksTotal` counts both) and costs about $0.08–0.16 at the default Haiku rates (the text is read
-twice, once by each pass; thinking tokens are billed as output, so `medium` effort on the character pass adds about a
-cent). Text in Cyrillic script (such as Ukrainian) needs roughly twice as many tokens. The 8 eager portraits add roughly
+15–20 scene chunks (`chunksTotal` counts both) and costs about $0.08–0.16 at the default Haiku rates (the text is read
+twice, once by each pass; thinking tokens are billed as output, so `medium` effort on both passes adds a few
+cents). Text in Cyrillic script (such as Ukrainian) needs roughly twice as many tokens. The 8 eager portraits add roughly
 $0.3–0.6 per book at the default image rates. A comic costs roughly $0.4–1 with `gemini-3.1-flash-image` and
 $1.3–3 with `gemini-3-pro-image` (about $0.14 per Pro image): about $0.05 for the Sonnet script, up to 14 images
 (up to 4 background plates and panels), one scene look per character whose portrait does not fit the scene, one more image per panel
 drawn again for a frame or by the review loop, about $0.02 per panel review, plus any portraits it has to generate.
 `highlight.comic.review.max-image-cost-per-comic` caps the extra attempts, not the first drawings.
+Narration bills only characters: a strip of 6 panels speaks roughly 400–800 characters (audio tags included), so a few
+cents at the default rate; only changed lines are billed again.
 
 ## Project layout
 
@@ -444,11 +551,12 @@ drawn again for a frame or by the review loop, about $0.02 per panel review, plu
 | HTTP layer               | [`controller/`](src/main/java/com/highlight/controller)                                                                                                                                                                                                                                            |
 | Parsing                  | [`parser/`](src/main/java/com/highlight/parser)                                                                                                                                                                                                                                                    |
 | Image calls              | [`GeminiImageClient`](src/main/java/com/highlight/ai/GeminiImageClient.java), [`PortraitPrompts`](src/main/java/com/highlight/service/support/PortraitPrompts.java) |
-| Comics                   | [`ComicServiceImpl`](src/main/java/com/highlight/service/impl/ComicServiceImpl.java), [`ComicSceneLoader`](src/main/java/com/highlight/service/support/ComicSceneLoader.java), [`ComicPrompts`](src/main/java/com/highlight/service/support/ComicPrompts.java), [`PanelReviewLoop`](src/main/java/com/highlight/service/support/PanelReviewLoop.java), [`ClaudePanelReviewClient`](src/main/java/com/highlight/ai/ClaudePanelReviewClient.java), [`FrameDetector`](src/main/java/com/highlight/service/support/FrameDetector.java), [`QuietRegionFinder`](src/main/java/com/highlight/service/support/QuietRegionFinder.java), [`ClaudeComicScriptClient`](src/main/java/com/highlight/ai/ClaudeComicScriptClient.java), [`ClaudeSceneSelectionClient`](src/main/java/com/highlight/ai/ClaudeSceneSelectionClient.java) |
+| Comics                   | [`ComicServiceImpl`](src/main/java/com/highlight/service/impl/ComicServiceImpl.java), [`ComicSceneLoader`](src/main/java/com/highlight/service/support/ComicSceneLoader.java), [`ComicPrompts`](src/main/java/com/highlight/service/support/ComicPrompts.java), [`ScriptReviewLoop`](src/main/java/com/highlight/service/support/ScriptReviewLoop.java), [`ClaudeScriptReviewClient`](src/main/java/com/highlight/ai/ClaudeScriptReviewClient.java), [`PanelReviewLoop`](src/main/java/com/highlight/service/support/PanelReviewLoop.java), [`ClaudePanelReviewClient`](src/main/java/com/highlight/ai/ClaudePanelReviewClient.java), [`FrameDetector`](src/main/java/com/highlight/service/support/FrameDetector.java), [`QuietRegionFinder`](src/main/java/com/highlight/service/support/QuietRegionFinder.java), [`ClaudeComicScriptClient`](src/main/java/com/highlight/ai/ClaudeComicScriptClient.java), [`ClaudeSceneSelectionClient`](src/main/java/com/highlight/ai/ClaudeSceneSelectionClient.java) |
+| Narration                | [`voice/`](src/main/java/com/highlight/voice): [`VoiceController`](src/main/java/com/highlight/voice/controller/VoiceController.java), [`NarrationServiceImpl`](src/main/java/com/highlight/voice/service/impl/NarrationServiceImpl.java), [`VoiceCaster`](src/main/java/com/highlight/voice/service/support/VoiceCaster.java), [`AiVoiceCaster`](src/main/java/com/highlight/voice/service/support/AiVoiceCaster.java), [`CharacterVoiceController`](src/main/java/com/highlight/voice/controller/CharacterVoiceController.java), [`ClaudeVoiceCastingClient`](src/main/java/com/highlight/voice/ai/ClaudeVoiceCastingClient.java), [`ElevenLabsVoiceLibraryClient`](src/main/java/com/highlight/voice/ai/ElevenLabsVoiceLibraryClient.java), [`ElevenLabsSpeechClient`](src/main/java/com/highlight/voice/ai/ElevenLabsSpeechClient.java), [`VoiceProperties`](src/main/java/com/highlight/voice/config/VoiceProperties.java) |
 | Portraits                | [`PortraitServiceImpl`](src/main/java/com/highlight/service/impl/PortraitServiceImpl.java), [`PortraitSubjectLoader`](src/main/java/com/highlight/service/support/PortraitSubjectLoader.java), [`FileSystemImageStorage`](src/main/java/com/highlight/service/support/FileSystemImageStorage.java) |
 | Claude calls and prompts | [`ClaudeStructuredCaller`](src/main/java/com/highlight/ai/ClaudeStructuredCaller.java), [`ClaudeCharacterExtractionClient`](src/main/java/com/highlight/ai/ClaudeCharacterExtractionClient.java), [`ClaudeSceneExtractionClient`](src/main/java/com/highlight/ai/ClaudeSceneExtractionClient.java) |
 | Services                 | [`service/`](src/main/java/com/highlight/service), [`service/impl/`](src/main/java/com/highlight/service/impl)                                                                                                                                                                                     |
 | Extraction helpers       | [`service/support/`](src/main/java/com/highlight/service/support)                                                                                                                                                                                                                                  |
 | Entities                 | [`entity/`](src/main/java/com/highlight/entity)                                                                                                                                                                                                                                                    |
 | Repositories             | [`repository/`](src/main/java/com/highlight/repository)                                                                                                                                                                                                                                            |
-| Schema                   | [`db/migration/`](src/main/resources/db/migration) (`V1__init.sql`, `V2__character_sex.sql`, `V3__scenes_setting_roles.sql`, `V4__extraction_phase_statuses.sql`, `V5__character_portraits.sql`, `V6__temporary_observations.sql`, `V7__comics.sql`, `V8__comic_panel_bubble_area.sql`, `V9__comic_continuity.sql`, `V10__comic_image_model.sql`, `V11__comic_panel_review.sql`, `V12__comic_backgrounds.sql`, `V13__comic_panel_lettering.sql`)                                                                                                                                  |
+| Schema                   | [`db/migration/`](src/main/resources/db/migration) (`V1__init.sql`, `V2__character_sex.sql`, `V3__scenes_setting_roles.sql`, `V4__extraction_phase_statuses.sql`, `V5__character_portraits.sql`, `V6__temporary_observations.sql`, `V7__comics.sql`, `V8__comic_panel_bubble_area.sql`, `V9__comic_continuity.sql`, `V10__comic_image_model.sql`, `V11__comic_panel_review.sql`, `V12__comic_backgrounds.sql`, `V13__comic_panel_lettering.sql`, `V14__deferred_foreign_key_checks.sql`, `V15__comic_narration.sql`, `V16__character_voice_details.sql`)                                                                                                                                  |

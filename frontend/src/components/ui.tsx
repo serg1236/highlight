@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Icon, Lighthouse } from '../art/Art';
 import { apiUrl } from '../api/client';
 
@@ -71,11 +71,12 @@ export const Empty = ({ title, children, action, state = 'off' }: { title: strin
 	</div>
 );
 
-/** Confirmation dialog in the sheet style. */
-export function ConfirmSheet({ open, title, children, confirmLabel, busy, onConfirm, onClose }: {
-	open: boolean; title: string; children: ReactNode; confirmLabel: string; busy?: boolean; onConfirm: () => void; onClose: () => void;
+/** Modal dialog in the sheet style, with its buttons in `foot`. */
+export function Sheet({ open, title, children, foot, onClose }: {
+	open: boolean; title: string; children: ReactNode; foot: ReactNode; onClose: () => void;
 }) {
 	const ref = useRef<HTMLDialogElement>(null);
+	const titleId = useId();
 	useEffect(() => {
 		const d = ref.current;
 		if (!d) return;
@@ -83,21 +84,55 @@ export function ConfirmSheet({ open, title, children, confirmLabel, busy, onConf
 		if (!open && d.open) d.close();
 	}, [open]);
 	return (
-		<dialog ref={ref} className="sheet sheet--dialog" aria-labelledby="sheet-title" onClose={onClose} onCancel={onClose}>
+		<dialog ref={ref} className="sheet sheet--dialog" aria-labelledby={titleId} onClose={onClose} onCancel={onClose}>
 			<div className="sheet__head">
-				<h3 id="sheet-title" style={{ margin: 0 }}>{title}</h3>
+				<h3 id={titleId} style={{ margin: 0 }}>{title}</h3>
 				<button className="btn btn--ghost btn--icon" aria-label="Close" onClick={onClose}>
 					<Icon name="close" />
 				</button>
 			</div>
+			{children}
+			<div className="sheet__foot">{foot}</div>
+		</dialog>
+	);
+}
+
+/** Confirmation of a deletion. */
+export function ConfirmSheet({ open, title, children, confirmLabel, busy, onConfirm, onClose }: {
+	open: boolean; title: string; children: ReactNode; confirmLabel: string; busy?: boolean; onConfirm: () => void; onClose: () => void;
+}) {
+	return (
+		<Sheet
+			open={open}
+			title={title}
+			onClose={onClose}
+			foot={
+				<>
+					<button className="btn" onClick={onClose}>Keep it</button>
+					<button className="btn btn--primary" onClick={onConfirm} disabled={busy}>
+						<Icon name="trash" />
+						{confirmLabel}
+					</button>
+				</>
+			}
+		>
 			<div className="soft">{children}</div>
-			<div className="sheet__foot">
-				<button className="btn" onClick={onClose}>Keep it</button>
-				<button className="btn btn--primary" onClick={onConfirm} disabled={busy}>
-					<Icon name="trash" />
-					{confirmLabel}
-				</button>
-			</div>
+		</Sheet>
+	);
+}
+
+/** Shows an image over the whole screen while `src` is set; a click anywhere or Esc closes it. */
+export function Lightbox({ src, alt, onClose }: { src: string | null; alt: string; onClose: () => void }) {
+	const ref = useRef<HTMLDialogElement>(null);
+	useEffect(() => {
+		const d = ref.current;
+		if (!d) return;
+		if (src && !d.open) d.showModal();
+		if (!src && d.open) d.close();
+	}, [src]);
+	return (
+		<dialog ref={ref} className="lightbox" aria-label={alt} onClick={onClose} onClose={onClose} onCancel={onClose}>
+			{src && <img src={src} alt={alt} />}
 		</dialog>
 	);
 }

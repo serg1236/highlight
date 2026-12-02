@@ -41,6 +41,10 @@ export const ICONS: Record<string, string> = {
 	filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
 	download: '<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M4.5 19.5h15"/>',
 	refresh: '<path d="M19.5 7.5A8 8 0 005 9.2M4.5 16.5A8 8 0 0019 14.8"/><path d="M19.8 3.8v3.9h-3.9M4.2 20.2v-3.9h3.9"/>',
+	play: '<path d="M8 5.5v13l10.5-6.5z"/>',
+	pause: '<path d="M9 5.5v13M15 5.5v13"/>',
+	stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/>',
+	voice: '<path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path d="M15.5 9.2a4 4 0 010 5.6M18 6.8a7.5 7.5 0 010 10.4"/>',
 };
 
 export const iconSprite = (): string =>

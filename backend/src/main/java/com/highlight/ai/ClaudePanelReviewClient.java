@@ -19,18 +19,40 @@ public class ClaudePanelReviewClient implements PanelReviewClient {
 			You review one drawn comic panel. Image 1 is the panel; the other images are the references it was drawn \
 			from, as their captions say. You get a checklist of what the panel must show.
 
-			- Answer every checklist item, in order, with its id. pass is true when the panel shows it; judge only \
-			what is visible and ignore small differences in colour, line or style.
-			- severity of a failed item: CRITICAL for a wrong, missing or extra person, clothing that contradicts the \
-			look, any text or letters, a border, frame or plain band, or a malformed face, hand or body; MAJOR for a \
-			missing prop or feature, an object on the wrong wall, or a wrong action or pose; MINOR for anything else. \
-			A passed item is MINOR.
+			- Answer every checklist item exactly once, in order, with its id. First write the comparison, then judge \
+			pass from it. Judge only what is visible: what the shot crops, hides or shows from behind passes.
+			- Person items with a reference image: the image decides, and a description never excuses a difference \
+			from it. For a face compare face shape, apparent age, hair (colour, length, style, hairline), facial hair \
+			and build one by one; for an outfit compare every garment and its colour. A panel may fit the description \
+			and still show another person. Expression, pose, angle, lighting and size in the frame are no differences.
+			- A fault counts once: report it under the item it fits best and pass the others.
+			- severity of a failed item (MINOR when it passes):
+			  - people: CRITICAL for a wrong, missing or extra person.
+			  - face: CRITICAL when a reader would take them for another person or another age (another face shape, \
+			hair or build; facial hair added or gone); MAJOR when clearly the same person with one lasting trait off; \
+			MINOR for a slight drift.
+			  - outfit: CRITICAL for another garment or a clearly different colour; MAJOR for a part missing, added or \
+			redesigned; MINOR for a shade, pattern or stain.
+			  - look: a person without a reference image; as for face and outfit, against the description.
+			  - details: MAJOR for a missing prop the action needs or a missing feature that changes the whole figure; \
+			MINOR for any other prop or a small mark, e.g. a stain, a plaster or a scar.
+			  - action: MAJOR for a wrong action or pose; MINOR for a nuance of it.
+			  - room: MAJOR for an object on the wrong wall; MINOR for one left out.
+			  - text: CRITICAL for any text or letters.
+			  - frame: CRITICAL for a border, frame or plain band.
+			  - anatomy: CRITICAL for a malformed face, hand or body.
+			- Examples:
+			  - Reference: round face, full beard, blue coat with brass buttons. Panel: narrow face, clean-shaven, \
+			plain blue coat. face: fail, CRITICAL, "narrow face without the beard"; outfit: fail, MAJOR, "no brass \
+			buttons".
+			  - Reference: young woman, long red braid, green dress. Panel: the same face and red braid, laughing, a \
+			slightly darker green dress. face: pass; outfit: fail, MINOR, "darker green".
+			  - Reference: black boots. Panel: cropped at the waist. outfit: pass, boots not visible.
 			- note: what is wrong, in a few words.
-			- score: how well the panel matches the whole checklist, 0 to 100.
 			- repair: when the most important failure can be fixed by editing the image (clothing, a prop, a feature, \
 			removing text, a frame, an object or an extra person), one instruction for that edit, naming what to \
 			change and into what, without image numbers. Empty when nothing failed or the panel must be drawn again: \
-			wrong people, wrong action or composition, or several critical failures.
+			wrong people, a critical face failure, wrong action or composition, or several critical failures.
 			""";
 
 	private final ClaudeStructuredCaller caller;
@@ -45,7 +67,7 @@ public class ClaudePanelReviewClient implements PanelReviewClient {
 		var review = properties.review();
 		var response = caller.callWithImages(review.model(), REVIEW_PROMPT, images, checklist(input),
 				PanelReview.class, review.effort());
-		validate(response.result());
+		validate(response.result(), input);
 		return response;
 	}
 
@@ -55,12 +77,17 @@ public class ClaudePanelReviewClient implements PanelReviewClient {
 				.collect(Collectors.joining("\n"));
 	}
 
-	private static void validate(PanelReview review) {
+	/**
+	 * Every checklist item must be answered once: the score counts failed checks, so a missing one would pass.
+	 */
+	private static void validate(PanelReview review, PanelReviewInput input) {
 		if (review.checks() == null || review.checks().isEmpty()) {
 			throw new ExtractionException("Model returned a panel review without checks");
 		}
-		if (review.score() < 0 || review.score() > 100) {
-			throw new ExtractionException("Model returned a panel review score of " + review.score());
+		var expected = input.checklist().stream().map(PanelReviewInput.ChecklistItem::id).sorted().toList();
+		var answered = review.checks().stream().map(PanelReview.Check::id).sorted().toList();
+		if (!expected.equals(answered)) {
+			throw new ExtractionException("Model returned a panel review of " + answered + " instead of " + expected);
 		}
 	}
 }

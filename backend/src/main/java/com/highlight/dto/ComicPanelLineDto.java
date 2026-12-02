@@ -25,4 +25,9 @@ public class ComicPanelLineDto {
 	private Integer startOffset;
 
 	private Integer endOffset;
+
+	/**
+	 * English audio directions for how the line is said; null for a neutral delivery.
+	 */
+	private String delivery;
 }

@@ -21,7 +21,8 @@ import java.util.Optional;
  * {@code contextChars} of book text before and after the scene are sent with it, and {@code concurrentComics}
  * comics are generated at once. A comic draws at most {@code maxBackgrounds} empty-location plates, one per view
  * (a location seen from one side) its panels need. Comic images are drawn by {@code image.model}; a redraw may pick any of
- * {@code image.models}, each priced on its own. {@code review} checks every drawn panel and fixes or redraws it.
+ * {@code image.models}, each priced on its own. {@code scriptReview} checks the dialog of every new script and has it
+ * repaired. {@code review} checks every drawn panel and fixes or redraws it.
  */
 @Validated
 @ConfigurationProperties(prefix = "highlight.comic")
@@ -34,6 +35,7 @@ public record ComicProperties(
 		@Positive int concurrentComics,
 		@Min(1) @Max(4) int maxBackgrounds,
 		@Valid @NotNull Image image,
+		@Valid @NotNull ScriptReview scriptReview,
 		@Valid @NotNull Review review) {
 
 	/**
@@ -59,6 +61,19 @@ public record ComicProperties(
 		public ImageModel defaultModel() {
 			return find(model).orElseThrow();
 		}
+	}
+
+	/**
+	 * The check-and-repair loop of comic scripts. The dialog of every new script is reviewed by {@code model}; a script
+	 * whose conversation breaks is written again by the script model, up to {@code maxRepairs} times (0: the review is
+	 * only logged).
+	 */
+	public record ScriptReview(
+			boolean enabled,
+			@NotBlank String model,
+			@NotBlank String effort,
+			@Valid @NotNull AnthropicProperties.Pricing pricing,
+			@Min(0) @Max(3) int maxRepairs) {
 	}
 
 	/**

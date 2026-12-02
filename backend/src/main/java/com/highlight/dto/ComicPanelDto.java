@@ -49,6 +49,11 @@ public class ComicPanelDto {
 
 	private Integer sourceEnd;
 
+	/**
+	 * Narrator's passage spoken before the panel's dialog; never lettered. Null when there is none.
+	 */
+	private String narration;
+
 	private List<ComicPanelCharacterDto> characters;
 
 	/**

@@ -4,8 +4,10 @@ import com.highlight.ai.ComicScriptInput.CastMember;
 import com.highlight.config.ComicProperties;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * Claude implementation of the comic script, on the script model with structured outputs and server-side refusal
@@ -27,12 +29,23 @@ public class ClaudeComicScriptClient implements ComicScriptClient {
 			Panels
 			- Write exactly the requested number of panels. Without a number, choose 2 to 10 to fit the scene, about \
 			one panel per key moment.
-			- When the request names a part of the scene, adapt only that part. Never adapt the context text.
-			- Keep the key dialog lines, so the panels still read as a conversation in the scene's order. Drop lines \
-			that are not needed. To shorten a long speech, quote only its most important whole sentence.
+			- When the request names a part of the scene, adapt only that part. Never adapt the context text. The \
+			scene text may contain a chapter heading; ignore it.
+			- First choose what the comic tells: one exchange or one short run of events, with a beginning and an end, \
+			that fits the number of panels. When the scene is longer than the panels can carry, adapt that stretch \
+			instead of picking lines from all over the scene. Use a second exchange only when both stay complete.
+			- The page shows only pictures and dialog. Write for a reader who has never read the book.
+			- The dialog reads as a conversation in the scene's order: every line follows from the line before it. Keep \
+			a question with its answer, a reply with the line it responds to, and the line or picture that shows what \
+			"it", "she" or "there" means. Drop whole exchanges, never the middle of one.
+			- Lines from distant parts of the scene must not read as if one answered the other: finish the first \
+			exchange, and let the next panel's picture show that something new begins.
+			- Let the last line close the exchange or be the scene's own turning point, never a question the scene \
+			goes on to answer.
+			- To shorten a long speech, quote only its most important whole sentence.
 			- quote holds only the words the character says aloud, taken from the scene text in the book's language. \
 			Never reword, translate, summarize or invent the spoken words.
-			- Leave out all narration: speech tags such as "he said" or "Scrooge demanded", and actions or \
+			- Leave out all narration from quote: speech tags such as "he said" or "Scrooge demanded", and actions or \
 			descriptions, whether they come before, between or after the spoken words. Leave out the quotation marks \
 			that open and close the speech.
 			- When narration interrupts one speech, join its spoken parts into one line and keep their punctuation: \
@@ -62,6 +75,16 @@ public class ClaudeComicScriptClient implements ComicScriptClient {
 			are the side walls. Keep one place seen from few sides: reuse the side of an earlier panel when the \
 			story allows it.
 
+			Narration and delivery
+			The comic is also read aloud: a narrator speaks a panel's narration before its dialog lines.
+			- narration: the narrator's words that lead into the panel, a short passage of the scene's narration that \
+			introduces what the panel shows, copied from the scene text in the book's language, at most 30 words. \
+			Never dialog, never reworded or invented. Required for a panel without dialog; otherwise only when the \
+			dialog alone does not explain the panel. Leave out speech tags.
+			- delivery: how the character says the line, as 1-2 short English audio directions separated by commas, \
+			such as whispers, shouts, angrily, sadly, sarcastically, laughs, sighs, frightened, taken from the scene \
+			text and its mood. Empty when the line is said plainly.
+
 			Continuity
 			- cast: one entry for every cast member visible in any panel, the same for the whole scene.
 			- outfit: what they wear in this scene. Follow the scene text, then common sense for the situation even \
@@ -86,11 +109,23 @@ public class ClaudeComicScriptClient implements ComicScriptClient {
 			ahead, left, right and behind. When a panel faces the front wall, name what stands there, such as the \
 			door. Every panel keeps every object where the layout puts it.
 
-			Write every field except quote and sourceQuote in English. Never write a name of a person, the book's \
+			Write every field except quote, sourceQuote and narration in English. Never write a name of a person, the book's \
 			title or a real person in composition, pose, extras, locations, outfit, features or props.
 			""";
 
 	static final int MAX_LOCATIONS = 3;
+
+	private static final String REVISION_REQUEST = """
+			This script was written for the scene, but its dialog does not read well:
+			<previous_script>
+			%s
+			</previous_script>
+			<problems>
+			%s
+			</problems>
+			Write the whole script again with every problem fixed. Keep the number of panels, and keep the panels, \
+			locations and looks the problems do not concern as they are. When a panel's dialog changes, change its \
+			picture, characters, sourceQuote, narration and delivery to match.""";
 
 	private static final String NONE = "none";
 
@@ -98,17 +133,34 @@ public class ClaudeComicScriptClient implements ComicScriptClient {
 
 	private final ComicProperties properties;
 
+	private final JsonMapper jsonMapper;
+
 	@Override
 	public ExtractionResponse<ComicScript> write(ComicScriptInput input) {
-		var response = caller.callWithRefusalFallback(properties.scriptModel(), SCRIPT_PROMPT, userMessage(input),
-				ComicScript.class, properties.scriptEffort());
-		validate(response.result(), input.panelCount());
-		return response;
+		return call(userMessage(input), input.panelCount());
+	}
+
+	@Override
+	public ExtractionResponse<ComicScript> revise(ComicScriptInput input, ComicScript script,
+												  List<ScriptReview.Issue> issues) {
+		var problems = issues.stream()
+				.map(issue -> "- Panel " + issue.panel() + " (" + issue.severity() + "): " + issue.problem()
+							  + (isBlank(issue.fix()) ? "" : " Fix: " + issue.fix().strip()))
+				.collect(Collectors.joining("\n"));
+		return call(userMessage(input) + "\n\n" + REVISION_REQUEST.formatted(jsonMapper.writeValueAsString(script),
+				problems), input.panelCount());
 	}
 
 	@Override
 	public String model() {
 		return properties.scriptModel();
+	}
+
+	private ExtractionResponse<ComicScript> call(String userMessage, Integer panelCount) {
+		var response = caller.callWithRefusalFallback(properties.scriptModel(), SCRIPT_PROMPT, userMessage,
+				ComicScript.class, properties.scriptEffort());
+		validate(response.result(), panelCount);
+		return response;
 	}
 
 	private static String userMessage(ComicScriptInput input) {

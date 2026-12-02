@@ -30,6 +30,14 @@
 .sheet--dialog p { margin: 0 0 10px; }
 @media (max-width: 599px) { .sheet--dialog { margin: auto 0 0; width: 100%; max-width: 100%; } }
 
+/* Fullscreen image */
+.lightbox { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: clamp(12px, 3vw, 32px); border: 0; background: transparent; cursor: zoom-out; }
+.lightbox[open] { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; animation: lightbox-in var(--t-slow) var(--ease-out); }
+.lightbox::backdrop { background: rgb(22 32 44 / .88); }
+.lightbox img { max-width: 100%; max-height: 100%; object-fit: contain; border: 1.5px solid var(--ink); border-radius: 3px; box-shadow: var(--lift-2); }
+@keyframes lightbox-in { from { opacity: 0; scale: .96; } }
+.postcard img.zoomable { cursor: zoom-in; }
+
 /* Harbour */
 .harbour { position: relative; overflow: hidden; padding: clamp(24px, 4vw, 48px) clamp(16px, 4vw, 48px) 0; background: linear-gradient(180deg, transparent 74%, var(--sea-soft) 74%); border-bottom: var(--stroke) solid var(--ink); }
 .harbour__grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 270px) minmax(0, 1fr); gap: clamp(16px, 3vw, 40px); align-items: center; max-width: var(--content-max); margin: 0 auto; }
@@ -113,6 +121,7 @@
 .scene .porthole, .card .row > .porthole { --size: 36px; }
 .scene .porthole__speaks { width: 18px; height: 16px; right: -5px; bottom: -3px; }
 .scene .porthole__speaks .ico { width: 10px; height: 10px; }
+.scene__actions { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
 .scene-list { display: grid; gap: 12px; }
 .filters { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; margin-bottom: var(--s5); }
 @media (max-width: 599px) {
@@ -171,6 +180,33 @@ details.adv[open] summary::before { rotate: 45deg; }
 .caption-strip [contenteditable]:hover { background: var(--lamp-glow); }
 .caption-strip [contenteditable]:focus { background: var(--lamp-glow); box-shadow: 0 0 0 2px var(--lamp); }
 
+/* Reading aloud: the lamp lights the panel and the bubble being spoken; the other panels dim */
+.player-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); border: 1.5px solid var(--ink); border-radius: 999px; background: var(--card); box-shadow: var(--lift-1); width: fit-content; max-width: 100%; position: sticky; top: var(--s3); z-index: 5; }
+.comic > figure { transition: opacity var(--t-slow), filter var(--t-slow); }
+.comic.is-playing > figure:not(.is-active) { opacity: .4; filter: saturate(.5); }
+.comic > figure.is-active .panel { box-shadow: 0 0 0 4px var(--lamp), 0 0 36px 10px var(--lamp-glow); }
+.lb--read .lb__body { cursor: default; }
+.lb.is-speaking .lb__body { box-shadow: 0 0 0 3px var(--lamp), 0 0 26px 12px var(--lamp-glow); animation: speaking 1.4s ease-in-out infinite; }
+.bubble-layer__art g.is-speaking { filter: drop-shadow(0 0 5px var(--lamp)); }
+.caption-strip p.is-speaking { border-radius: 4px; background: var(--caption); box-shadow: 0 0 0 3px var(--lamp); }
+@keyframes speaking { 50% { box-shadow: 0 0 0 5px var(--lamp), 0 0 36px 16px var(--lamp-glow); } }
+@media (prefers-reduced-motion: reduce) {
+	.comic > figure { transition: none; }
+	.lb.is-speaking .lb__body { animation: none; }
+}
+
 /* Places */
 .place { padding: 18px; }
 .place p { font-size: 15px; color: var(--ink-soft); margin: 0; }
+
+/* Character voices */
+.voice-chip { display: inline-flex; align-items: center; justify-content: center; gap: 4px; margin-top: 2px; font: 600 var(--fs-micro)/1.3 var(--font-ui); color: var(--ink-soft); }
+.voice-chip > .ico { width: 14px; height: 14px; flex: none; }
+.voice-chip__name { overflow: hidden; max-width: 12ch; text-overflow: ellipsis; white-space: nowrap; }
+.voice-sample--compact { min-height: 28px; padding: 2px 6px; }
+.voice-sample--error { color: var(--bad); }
+.voice-card .voice-card__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.voice-card p { margin: 6px 0 0; }
+.voice-card .field { margin-top: 12px; }
+.voice-card__title { display: inline-flex; align-items: center; gap: 6px; }
+.voice-card__actions { display: flex; justify-content: flex-end; }

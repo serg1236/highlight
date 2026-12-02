@@ -252,6 +252,7 @@ Deletes the book and everything derived from it (characters, scenes, portraits, 
 | `aliases`       | string[]                | Other names used in the book.                                                 |
 | `portraitId`    | number \| null          | Newest READY **base** portrait; `null` while there is none. Image: `/api/portraits/{portraitId}/image`. |
 | `observations`  | `Observation[]`         | All observations, ordered by `startOffset` (unlocated last).                  |
+| `voice`         | `CharacterVoice` \| null | The voice the character speaks with in voiced comics (§8.12); `null` until it has one. |
 
 **`Observation`** — one cited fact about the character.
 
@@ -291,7 +292,8 @@ Deletes the book and everything derived from it (characters, scenes, portraits, 
       "inferred": false,
       "temporary": false
     }
-  ]
+  ],
+  "voice": null
 }
 ```
 
@@ -309,7 +311,7 @@ Deletes the book and everything derived from it (characters, scenes, portraits, 
 |-----------------|-------------------------|--------------------------------------------------------------------------|
 | `id`            | number                  | Use as `sceneId` when creating a comic.                                  |
 | `sceneIndex`    | number                  | 0-based position in the book.                                            |
-| `chapterId`     | number \| null          |                                                                          |
+| `chapterId`     | number \| null          | Chapter the scene starts in; a scene may go on into the next chapter.    |
 | `startOffset`   | number \| null          | `null` when the scene could not be located; such scenes cannot become comics (409). |
 | `endOffset`     | number \| null          |                                                                          |
 | `summary`       | string                  | One-paragraph English summary.                                           |
@@ -498,7 +500,7 @@ PENDING ──► SCRIPTING ──► DRAWING_BACKGROUND ──► DRAWING_PANEL
 | Status               | Meaning for the UI                                                                                   |
 |----------------------|------------------------------------------------------------------------------------------------------|
 | `PENDING`            | Queued.                                                                                              |
-| `SCRIPTING`          | Writing the panel-by-panel script. `panels` is usually still empty.                                  |
+| `SCRIPTING`          | Writing the panel-by-panel script and checking its dialog. `panels` is usually still empty. |
 | `DRAWING_BACKGROUND` | Script done: `panels` (with characters and dialog lines) and `locations` are available, without images. Background plates are being drawn. |
 | `DRAWING_PANELS`     | Each panel now has an image version `PENDING` → `GENERATING` → `READY`/`FAILED`. The first panel of each view (location + camera side) is drawn first, then the others in parallel; images can be shown as they arrive. |
 | `READY`              | Finished. **Some panels may have failed** — check each panel's images.                               |
@@ -548,6 +550,7 @@ A comic has up to 4 background plates (empty views of a location from one side),
 | `sourceQuote`  | string \| null     | Book passage the panel adapts.                                                 |
 | `sourceStart`  | number \| null     | Offsets of `sourceQuote`.                                                      |
 | `sourceEnd`    | number \| null     |                                                                                |
+| `narration`    | string \| null     | Narrator's passage spoken before the panel's lines in narration (§8.11). **Never letter it.** `null` when none. |
 | `characters`   | `PanelCharacter[]` | Visible characters, ordered by `label`.                                        |
 | `lines`        | `PanelLine[]`      | Dialog lines in speaking order (may be empty).                                 |
 | `images`       | `PanelImage[]`     | Every version, oldest first. **Show the highest-`version` READY one.**         |
@@ -565,6 +568,7 @@ character), `portraitId` (reference portrait used for drawing, may be `null`), `
 | `text`               | string         | Spoken words only (no "he said"). Put this in the bubble.   |
 | `startOffset`        | number \| null | Where the line is in the book text.                         |
 | `endOffset`          | number \| null |                                                             |
+| `delivery`           | string \| null | English directions for how the line is said, e.g. `"whispers, frightened"`; `null` when neutral. Used by narration. |
 
 To point a bubble at its speaker, match `speakerCharacterId` with a `PanelCharacter.characterId` in the same panel
 (the speaker may also be off-panel).
@@ -687,6 +691,9 @@ corner. Pixel box = `x * imgWidth`, `y * imgHeight`, `width * imgWidth`, `height
 | `panelCount` | number | no                | 2–10            | `null`/omitted lets the script choose.                                  |
 
 At least one of `sceneId` or a non-blank `prompt` is required.
+
+A scene may have any number of comics: every request writes a new script, without knowing the earlier ones, and draws
+it anew.
 
 When only a `prompt` is given, the scene is picked by an AI call **during the request**, so the response can take a
 few seconds.
@@ -826,6 +833,95 @@ Both return **`200`** with the updated `PanelImage` (items sorted by `lineIndex`
 Drops the saved bubbles or captions, so `bubbles`/`captions` are `null` again. `204` · `404` `"Panel image {id} not
 found"`.
 
+### 8.11 Narration — the comic read aloud
+
+A READY comic can be voiced on request. Its **segments**, in playback order, are per panel: the panel's `narration`
+(spoken by the narrator), then its dialog lines. A line says what its bubble or caption on the panel's current image
+says, so lettering edits change it; a line emptied by the reader is not spoken. Each segment has at most one audio clip.
+Every character keeps one voice in all comics of the book.
+
+#### `GET /api/comics/{comicId}/narration` — state, never generates
+
+```json
+{ "comicId": 18, "status": "OUTDATED", "costUsd": 0.0236, "segments": [
+  { "clipId": 1, "panelId": 110, "panelIndex": 0, "lineIndex": null, "kind": "NARRATION", "speakerName": "Narrator",
+    "status": "READY", "audioUrl": "/api/audio-clips/1?v=abd167d0", "durationMs": 2200 },
+  { "clipId": 2, "panelId": 112, "panelIndex": 2, "lineIndex": 0, "kind": "DIALOG", "speakerName": "Ebenezer Scrooge",
+    "status": "STALE", "audioUrl": "/api/audio-clips/2?v=f11642ff", "durationMs": 2400 }
+] }
+```
+
+| `status` (comic) | Meaning                                                                                 |
+|------------------|-----------------------------------------------------------------------------------------|
+| `NONE`           | Never voiced: every segment is `MISSING`.                                               |
+| `CASTING`        | Voices are being chosen for speaking characters without one (§8.12); clips are queued afterwards. Poll this endpoint. |
+| `GENERATING`     | Some clips are `PENDING` or `GENERATING`. Poll this endpoint (the frontend polls every 1.5 s). |
+| `READY`          | Every segment has a current clip. Also returned for a comic with no segments at all.    |
+| `OUTDATED`       | Some segments are `MISSING` or `STALE` (their text changed since); the others still play. |
+| `FAILED`         | Some clips failed; voicing again retries them.                                          |
+
+Segment `status`: `MISSING`, `PENDING`, `GENERATING`, `READY`, `STALE` (plays the old audio), `FAILED`. `audioUrl` and
+`durationMs` are set only while the clip has audio of its last generation (`READY` or `STALE`). The `v` parameter
+changes whenever the clip is generated again, so the audio can be cached for good.
+
+#### `POST /api/comics/{comicId}/narration` — give them voice
+
+Queues a clip for every segment that is `MISSING`, `STALE` or `FAILED`, removes clips of segments that no longer exist,
+and returns **`202`** with the new state (usually `GENERATING`). Segments already `READY` are not generated again. When
+speaking characters have no voice yet, Claude first chooses one for each from the voice library (§8.12): the response
+is then `CASTING`, and the clips are queued once casting ends (characters it cannot cast get a default voice).
+
+#### `GET /api/audio-clips/{clipId}` — clip audio
+
+`200` `audio/mpeg` bytes, cached for a year · `404` `"Audio clip {id} not found"` (unknown or no audio yet).
+
+| Status | Body    | When                                                                                       |
+|--------|---------|--------------------------------------------------------------------------------------------|
+| 404    | Problem | `"Comic {id} not found"`.                                                                  |
+| 409    | Problem | `"Comic {id} is DRAWING_PANELS; give it a voice once it is READY"`; on `POST` also `"Voice narration is not configured; set ELEVENLABS_API_KEY"`. |
+
+### 8.12 Character voices
+
+Every character keeps one voice in all comics of the book. Claude (Haiku by default) chooses it from the ElevenLabs voice library
+by the voices' descriptions, from what the book says about the character and, when given, the user's wish; it never
+hears them. Voices of the book's other characters and the narrator's are never chosen. Any voice speaks any language,
+so a voice's own language does not rule it out. A character Claude cannot cast gets a voice from the default pools
+(`reason` is then `null`).
+
+**`CharacterVoice`**
+
+| Field         | Type           | Notes                                                                                 |
+|---------------|----------------|---------------------------------------------------------------------------------------|
+| `voiceId`     | string         | ElevenLabs voice id.                                                                   |
+| `name`        | string \| null | Voice name.                                                                           |
+| `description` | string \| null | What it sounds like, from the voice library.                                           |
+| `reason`      | string \| null | Why Claude chose it (English); `null` for a default voice.                             |
+| `prompt`      | string \| null | The user's wish it was chosen for; `null` when chosen from the book alone.             |
+| `sampleUrl`   | string         | `/api/characters/{id}/voice/sample?v={voiceId}`: the character introducing themselves. |
+
+#### `POST /api/characters/{characterId}/voice` — choose a voice
+
+Body (optional): `{ "prompt": "older, raspy, Scottish accent" }` (≤ 500 chars; blank or absent = from the book alone).
+Chooses a voice, a **different** one when the character has a voice, and answers **`200`** with the `CharacterVoice`
+once it is chosen, which takes up to a minute. The character's comic clips go `STALE`.
+
+#### `DELETE /api/characters/{characterId}/voice` — remove the voice
+
+`204`. The character's comic clips go `STALE`; the next voicing of a comic casts the character again. The voice stays
+in the ElevenLabs account.
+
+#### `GET /api/characters/{characterId}/voice/sample` — hear the voice
+
+`200` `audio/mpeg`: "Hi! My name is …" in the book's language, synthesized on first request (a few seconds) and kept;
+cached for a year (the URL changes with the voice).
+
+| Status | Body    | When                                                                                         |
+|--------|---------|----------------------------------------------------------------------------------------------|
+| 400    | Problem | `prompt` longer than 500 characters.                                                          |
+| 404    | Problem | `"Character {id} not found"`; on `sample` also `"Character {id} has no voice"`.               |
+| 409    | Problem | `"Choosing voices is not configured; set ELEVENLABS_API_KEY and VOICE_CASTING_ENABLED"` (`POST`); `"Voice narration is not configured; set ELEVENLABS_API_KEY"` (`sample` not synthesized yet). |
+| 502    | Problem | `"No library voice fits {name}; try describing the voice differently"`, or an ElevenLabs or Claude call failed. |
+
 ---
 
 ## 9. Endpoint summary
@@ -856,6 +952,12 @@ found"`.
 | `PUT`    | `/api/panel-images/{imageId}/bubbles`        | 200     | `PanelImage`      |
 | `PUT`    | `/api/panel-images/{imageId}/captions`       | 200     | `PanelImage`      |
 | `DELETE` | `/api/panel-images/{imageId}/lettering`      | 204     | —                 |
+| `GET`    | `/api/comics/{comicId}/narration`            | 200     | `Narration`       |
+| `POST`   | `/api/comics/{comicId}/narration`            | 202     | `Narration`       |
+| `GET`    | `/api/audio-clips/{clipId}`                  | 200     | audio bytes       |
+| `POST`   | `/api/characters/{characterId}/voice`        | 200     | `CharacterVoice`  |
+| `DELETE` | `/api/characters/{characterId}/voice`        | 204     | —                 |
+| `GET`    | `/api/characters/{characterId}/voice/sample` | 200     | audio bytes       |
 
 ---
 
@@ -924,6 +1026,16 @@ export interface Character {
   aliases: string[];
   portraitId: number | null;
   observations: Observation[];
+  voice: CharacterVoice | null;
+}
+
+export interface CharacterVoice {
+  voiceId: string;
+  name: string | null;
+  description: string | null;
+  reason: string | null;
+  prompt: string | null;
+  sampleUrl: string;
 }
 
 export interface CharacterState {
@@ -1046,6 +1158,7 @@ export interface PanelLine {
   text: string;
   startOffset: number | null;
   endOffset: number | null;
+  delivery: string | null;
 }
 
 export type CameraFacing = 'BACK' | 'FRONT' | 'LEFT' | 'RIGHT';
@@ -1082,6 +1195,7 @@ export interface Panel {
   sourceQuote: string | null;
   sourceStart: number | null;
   sourceEnd: number | null;
+  narration: string | null;
   characters: PanelCharacter[];
   lines: PanelLine[];
   images: PanelImage[];
@@ -1108,6 +1222,28 @@ export interface Comic {
   panels: Panel[] | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export type NarrationStatus = 'NONE' | 'CASTING' | 'GENERATING' | 'READY' | 'OUTDATED' | 'FAILED';
+export type SegmentStatus = 'MISSING' | 'PENDING' | 'GENERATING' | 'READY' | 'STALE' | 'FAILED';
+
+export interface NarrationSegment {
+  clipId: number | null;
+  panelId: number;
+  panelIndex: number;
+  lineIndex: number | null;
+  kind: 'NARRATION' | 'DIALOG';
+  speakerName: string | null;
+  status: SegmentStatus;
+  audioUrl: string | null;
+  durationMs: number | null;
+}
+
+export interface Narration {
+  comicId: number;
+  status: NarrationStatus;
+  costUsd: number;
+  segments: NarrationSegment[];
 }
 
 export interface SceneChoice { sceneId: number; sceneIndex: number; summary: string; reason: string | null }

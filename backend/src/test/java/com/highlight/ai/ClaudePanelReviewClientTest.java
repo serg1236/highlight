@@ -19,6 +19,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
@@ -38,9 +40,10 @@ class ClaudePanelReviewClientTest {
 	private static final byte[] BACKGROUND = "background".getBytes(StandardCharsets.UTF_8);
 
 	private static final String REVIEW = """
-			{"checks":[{"id":"people","pass":true,"severity":"MINOR","note":""},
-			{"id":"person-A","pass":false,"severity":"CRITICAL","note":"wears a long coat"}],
-			"score":55,"repair":"Replace the man's long coat with a white nightshirt"}""";
+			{"checks":[{"id":"people","comparison":"one man","pass":true,"severity":"MINOR","note":""},
+			{"id":"person-A-outfit","comparison":"nightshirt; long coat","pass":false,"severity":"CRITICAL",
+			"note":"wears a long coat"}],
+			"repair":"Replace the man's long coat with a white nightshirt"}""";
 
 	private WireMockServer server;
 
@@ -62,6 +65,7 @@ class ClaudePanelReviewClientTest {
 		var comicProperties = new ComicProperties(REVIEW_MODEL, "medium", "medium", PRICING, 1500, 1, 4,
 				new ComicProperties.Image("gemini-3.1-flash-image", List.of(new ComicProperties.ImageModel(
 						"gemini-3.1-flash-image", new ImageProperties.Pricing(BigDecimal.ONE, BigDecimal.ONE)))),
+				new ComicProperties.ScriptReview(false, REVIEW_MODEL, "low", PRICING, 2),
 				new ComicProperties.Review(true, REVIEW_MODEL, "low", PRICING, 3, 80, BigDecimal.ZERO));
 		client = new ClaudePanelReviewClient(new ClaudeStructuredCaller(anthropicClient, properties), comicProperties);
 	}
@@ -77,8 +81,9 @@ class ClaudePanelReviewClientTest {
 		// given
 		stubMessage("end_turn", REVIEW);
 		var expected = new ExtractionResponse<>(new PanelReview(List.of(
-				new PanelReview.Check("people", true, PanelReview.Severity.MINOR, ""),
-				new PanelReview.Check("person-A", false, PanelReview.Severity.CRITICAL, "wears a long coat")), 55,
+				new PanelReview.Check("people", "one man", true, PanelReview.Severity.MINOR, ""),
+				new PanelReview.Check("person-A-outfit", "nightshirt; long coat", false,
+						PanelReview.Severity.CRITICAL, "wears a long coat")),
 				"Replace the man's long coat with a white nightshirt"), new TokenUsage(3000, 200));
 
 		// when
@@ -91,6 +96,9 @@ class ClaudePanelReviewClientTest {
 				.withRequestBody(matchingJsonPath("$.model", equalTo(REVIEW_MODEL)))
 				.withRequestBody(matchingJsonPath("$.output_config.effort", equalTo("low")))
 				.withRequestBody(matchingJsonPath("$.system", containing("Image 1 is the panel")))
+				.withRequestBody(matchingJsonPath("$.system", containing("the image decides")))
+				.withRequestBody(containing("\"required\":[\"comparison\",\"id\",\"note\",\"pass\",\"severity\"]"))
+				.withRequestBody(not(matchingJsonPath("$.output_config.format.schema.properties.score")))
 				.withRequestBody(matchingJsonPath("$.messages[0].content[0].text",
 						equalTo("Image 1: the panel to review.")))
 				.withRequestBody(matchingJsonPath("$.messages[0].content[1].source.media_type",
@@ -103,19 +111,24 @@ class ClaudePanelReviewClientTest {
 				.withRequestBody(matchingJsonPath("$.messages[0].content[4].text", equalTo("""
 						Checklist:
 						- people: Exactly these people, each once: person A.
-						- person-A: Person A wears a white nightshirt."""))));
+						- person-A-outfit: Person A wears a white nightshirt."""))));
 		assertTrue(actual.result().hasCriticalFailure());
 	}
 
 	@ParameterizedTest
 	@CsvSource(delimiter = '|', value = {
-			"{\"checks\":[],\"score\":90,\"repair\":\"\"} | Model returned a panel review without checks",
-			"{\"checks\":[{\"id\":\"people\",\"pass\":true,\"severity\":\"MINOR\",\"note\":\"\"}],\"score\":120,"
-			+ "\"repair\":\"\"} | Model returned a panel review score of 120"
+			"'' | Model returned a panel review without checks",
+			"people | Model returned a panel review of [people] instead of [people, person-A-outfit]",
+			"people,people | Model returned a panel review of [people, people] instead of [people, person-A-outfit]",
+			"people,person-A-outfit,hat | Model returned a panel review of [hat, people, person-A-outfit] instead of "
+			+ "[people, person-A-outfit]"
 	})
-	void review_invalidReview_shouldThrowException(String review, String message) {
+	void review_notEveryItemAnsweredOnce_shouldThrowException(String ids, String message) {
 		// given
-		stubMessage("end_turn", review);
+		var checks = Stream.of(ids.split(",")).filter(id -> !id.isEmpty())
+				.map(id -> "{\"id\":\"" + id + "\",\"comparison\":\"\",\"pass\":true,\"severity\":\"MINOR\",\"note\":\"\"}")
+				.collect(Collectors.joining(","));
+		stubMessage("end_turn", "{\"checks\":[" + checks + "],\"repair\":\"\"}");
 
 		// when
 		var exception = assertThrows(ExtractionException.class, () -> client.review(input()));
@@ -136,7 +149,7 @@ class ClaudePanelReviewClientTest {
 				List.of(new CaptionedImage("Image 2: the empty location of the scene, facing its back wall.",
 						BACKGROUND, "image/png")),
 				List.of(new ChecklistItem("people", "Exactly these people, each once: person A."),
-						new ChecklistItem("person-A", "Person A wears a white nightshirt.")));
+						new ChecklistItem("person-A-outfit", "Person A wears a white nightshirt.")));
 	}
 
 	private void stubMessage(String stopReason, String outputJson) {

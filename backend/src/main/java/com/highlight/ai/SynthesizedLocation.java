@@ -4,11 +4,13 @@ import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 
 import java.util.List;
 
+/**
+ * One real place of the world synthesis. Places are referred to by the ids of the given location names, so the model
+ * never repeats a name.
+ */
 public record SynthesizedLocation(
-		@JsonPropertyDescription("The clearest of the given names for this place")
-		String name,
-		@JsonPropertyDescription("Every given location name that refers to this place, including name itself")
-		List<String> mergedNames,
+		@JsonPropertyDescription("Ids of every given location that is this place; the id with the clearest name first")
+		List<Integer> ids,
 		@JsonPropertyDescription("Visual description in English for an image prompt, combining the given "
 								 + "descriptions with what is typical for the setting; at most 40 words")
 		String visualDescription) {

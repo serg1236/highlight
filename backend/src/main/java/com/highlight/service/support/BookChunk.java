@@ -8,6 +8,19 @@ import java.util.List;
 public record BookChunk(int index, int startOffset, int endOffset, List<ChunkSegment> segments) {
 
 	/**
+	 * The part of the chunk in {@code [from, to)}, with the same index.
+	 */
+	public BookChunk slice(int from, int to) {
+		var sliced = segments.stream()
+				.filter(segment -> segment.startOffset() < to && segment.endOffset() > from)
+				.map(segment -> new ChunkSegment(segment.chapterIndex(), segment.chapterTitle(),
+						Math.max(from, segment.startOffset()), Math.min(to, segment.endOffset()),
+						segment.continuation() || from > segment.startOffset()))
+				.toList();
+		return new BookChunk(index, from, to, sliced);
+	}
+
+	/**
 	 * Renders the chunk with {@code [[CHAPTER n: title]]} markers so the model can report chapter numbers.
 	 * Chapter numbers are 1-based.
 	 */

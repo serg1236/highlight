@@ -60,7 +60,7 @@ class ClaudeSceneExtractionClientTest {
 	void extractScenes_parsesStructuredOutputAndSendsRosters() {
 		// given
 		var json = """
-				{"scenes":[{"startQuote":"The ball at Meryton","endQuote":"she laughed","chapter":3,
+				{"scenes":[{"narrative":true,"startQuote":"The ball at Meryton","endQuote":"she laughed","chapter":3,
 				"continuesPrevious":false,"summary":"Darcy snubs Elizabeth at the assembly.","hasDialog":true,
 				"characters":[{"name":"Elizabeth Bennet","speaks":true},{"name":"Mr. Darcy","speaks":true}],
 				"location":"Meryton assembly rooms","locationDescription":"crowded ballroom",
@@ -69,7 +69,7 @@ class ClaudeSceneExtractionClientTest {
 				"quote":"the carriage was ordered","chapter":3}]}""";
 		stubMessage("end_turn", json, 2000, 400);
 		var expected = new ExtractionResponse<>(new ChunkScenes(
-				List.of(new ExtractedScene("The ball at Meryton", "she laughed", 3, false,
+				List.of(new ExtractedScene(true, "The ball at Meryton", "she laughed", 3, false,
 						"Darcy snubs Elizabeth at the assembly.", true,
 						List.of(new ScenePresence("Elizabeth Bennet", true), new ScenePresence("Mr. Darcy", true)),
 						"Meryton assembly rooms", "crowded ballroom", "", TimeOfDay.EVENING, "", false, "")),
@@ -78,7 +78,7 @@ class ClaudeSceneExtractionClientTest {
 				new TokenUsage(2000, 400));
 
 		// when
-		var actual = client.extractScenes("[[CHAPTER 3: untitled]]\ntext",
+		var actual = client.extractScenes("[[CHAPTER 3: untitled]]\ntext", "He bowed.",
 				List.of(new RosterEntry("Elizabeth Bennet", List.of("Lizzy"))), List.of("Longbourn"));
 
 		// then
@@ -88,9 +88,31 @@ class ClaudeSceneExtractionClientTest {
 				.withRequestBody(matchingJsonPath("$.output_config.effort", equalTo("low")))
 				.withRequestBody(matchingJsonPath("$.output_config.format.type", equalTo("json_schema")))
 				.withRequestBody(matchingJsonPath("$.system", containing("split novel excerpts into scenes")))
+				.withRequestBody(matchingJsonPath("$.system", containing("A chapter break alone does not end a scene")))
 				.withRequestBody(matchingJsonPath("$.messages[0].content", equalTo("Known characters:\n"
 																				   + "- Elizabeth Bennet (also: Lizzy)\n\nKnown locations:\n- Longbourn\n\n"
-																				   + "<excerpt>\n[[CHAPTER 3: untitled]]\ntext</excerpt>"))));
+																				   + "<previous_text>\nHe bowed.\n</previous_text>\n\n<excerpt>\n[[CHAPTER 3: untitled]]\ntext</excerpt>\n\nReport the whole excerpt, "
+																				   + "from its first line to its last. Chapters to cover: 3. Your last entry must reach the "
+																				   + "excerpt's end: \"[[CHAPTER 3: untitled]] text\""))));
+	}
+
+	@Test
+	void extractScenes_severalChapters_reminderNamesChaptersAndLastWords() {
+		// given
+		stubMessage("end_turn", "{\"scenes\":[],\"settingClues\":[]}", 10, 5);
+		var chunkText = "[[CHAPTER 2: One]]\nShort.\n\n[[CHAPTER 4: Two (continued)]]\n"
+						+ "zero one two three four five six seven eight nine ten eleven twelve thirteen\nfourteen fifteen.\n\n";
+
+		// when
+		client.extractScenes(chunkText, " ", List.of(), List.of());
+
+		// then
+		server.verify(postRequestedFor(urlEqualTo("/v1/messages"))
+				.withRequestBody(matchingJsonPath("$.system", containing("narrative false")))
+				.withRequestBody(matchingJsonPath("$.messages[0].content", containing("</excerpt>\n\nReport the whole "
+						+ "excerpt, from its first line to its last. Chapters to cover: 2, 4. Your last entry must reach "
+						+ "the excerpt's end: \"one two three four five six seven eight nine ten eleven twelve thirteen "
+						+ "fourteen fifteen.\""))));
 	}
 
 	@Test
@@ -99,13 +121,14 @@ class ClaudeSceneExtractionClientTest {
 		stubMessage("end_turn", "{\"scenes\":[],\"settingClues\":[]}", 10, 5);
 
 		// when
-		var actual = client.extractScenes("text", List.of(), List.of());
+		var actual = client.extractScenes("text", " ", List.of(), List.of());
 
 		// then
 		assertEquals(new ExtractionResponse<>(new ChunkScenes(List.of(), List.of()), new TokenUsage(10, 5)), actual);
 		server.verify(postRequestedFor(urlEqualTo("/v1/messages"))
 				.withRequestBody(matchingJsonPath("$.messages[0].content",
-						containing("Known characters:\n(none yet)\n\nKnown locations:\n(none yet)"))));
+						containing("Known characters:\n(none yet)\n\nKnown locations:\n(none yet)\n\n"
+								   + "<previous_text>\nnone\n</previous_text>\n\n<excerpt>"))));
 	}
 
 	@Test
@@ -116,7 +139,7 @@ class ClaudeSceneExtractionClientTest {
 				"periodSource":"INFERRED","region":"rural England","technology":"carriages, candles",
 				"clothingNorms":"empire-waist gowns, tailcoats","architecture":"Georgian manors",
 				"visualMood":"soft daylight","promptLine":"Regency England, empire-waist gowns, Georgian manors",
-				"locations":[{"name":"Netherfield","mergedNames":["Netherfield","Netherfield Park"],
+				"locations":[{"ids":[0,1],
 				"visualDescription":"large Georgian country house"}]}""";
 		stubMessage("end_turn", json, 800, 300);
 		var input = new WorldSynthesisInput("Pride and Prejudice", null,
@@ -127,7 +150,7 @@ class ClaudeSceneExtractionClientTest {
 				"c. 1811, Regency", EvidenceSource.INFERRED, "rural England", "carriages, candles",
 				"empire-waist gowns, tailcoats", "Georgian manors", "soft daylight",
 				"Regency England, empire-waist gowns, Georgian manors",
-				List.of(new SynthesizedLocation("Netherfield", List.of("Netherfield", "Netherfield Park"),
+				List.of(new SynthesizedLocation(List.of(0, 1),
 						"large Georgian country house"))),
 				new TokenUsage(800, 300));
 
@@ -142,7 +165,8 @@ class ClaudeSceneExtractionClientTest {
 				.withRequestBody(matchingJsonPath("$.messages[0].content", equalTo("Title: Pride and Prejudice\n"
 																				   + "Author: unknown\n\nSetting clues:\n"
 																				   + "- [TECHNOLOGY] travel by carriage | quote: the carriage\n\nLocations:\n"
-																				   + "- Netherfield: large house; park\n- Netherfield Park"))));
+																				   + "- id=0 | name: Netherfield | descriptions: large house; park\n"
+																		   + "- id=1 | name: Netherfield Park"))));
 	}
 
 	@ParameterizedTest
@@ -150,7 +174,7 @@ class ClaudeSceneExtractionClientTest {
 	void extractScenes_unusableStopReason_shouldThrowException(String stopReason) {
 		stubMessage(stopReason, "{\"scenes\":[],\"settingClues\":[]}", 10, 5);
 
-		assertThrows(ExtractionException.class, () -> client.extractScenes("text", List.of(), List.of()));
+		assertThrows(ExtractionException.class, () -> client.extractScenes("text", " ", List.of(), List.of()));
 	}
 
 	private void stubMessage(String stopReason, String outputJson, long inputTokens, long outputTokens) {

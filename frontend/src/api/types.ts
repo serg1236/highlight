@@ -61,6 +61,22 @@ export interface Character {
   aliases: string[];
   portraitId: number | null;
   observations: Observation[];
+  /** The voice the character speaks with in voiced comics; null until it has one. */
+  voice: CharacterVoice | null;
+}
+
+export interface CharacterVoice {
+  /** ElevenLabs voice id. */
+  voiceId: string;
+  name: string | null;
+  /** What the voice sounds like, from the voice library. */
+  description: string | null;
+  /** Why the AI chose it; null for a voice picked from the default pool. */
+  reason: string | null;
+  /** The wish the voice was chosen for; null when chosen from the book alone. */
+  prompt: string | null;
+  /** The character introducing themselves in this voice; changes with the voice. */
+  sampleUrl: string;
 }
 
 export interface CharacterState {
@@ -195,6 +211,8 @@ export interface PanelLine {
   text: string;
   startOffset: number | null;
   endOffset: number | null;
+  /** English directions for how the line is said (e.g. "whispers, frightened"); null when neutral. */
+  delivery: string | null;
 }
 
 export type CameraFacing = 'BACK' | 'FRONT' | 'LEFT' | 'RIGHT';
@@ -231,6 +249,8 @@ export interface Panel {
   sourceQuote: string | null;
   sourceStart: number | null;
   sourceEnd: number | null;
+  /** Narrator's words spoken before the panel's dialog; never lettered. */
+  narration: string | null;
   characters: PanelCharacter[];
   lines: PanelLine[];
   images: PanelImage[];
@@ -257,6 +277,31 @@ export interface Comic {
   panels: Panel[] | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export type NarrationStatus = 'NONE' | 'CASTING' | 'GENERATING' | 'READY' | 'OUTDATED' | 'FAILED';
+export type SegmentStatus = 'MISSING' | 'PENDING' | 'GENERATING' | 'READY' | 'STALE' | 'FAILED';
+
+/** One spoken segment of a comic: a panel's narration (lineIndex null) or one of its dialog lines. */
+export interface NarrationSegment {
+  clipId: number | null;
+  panelId: number;
+  panelIndex: number;
+  lineIndex: number | null;
+  kind: 'NARRATION' | 'DIALOG';
+  speakerName: string | null;
+  status: SegmentStatus;
+  /** Audio of the last generated clip; set when the status is READY or STALE. */
+  audioUrl: string | null;
+  durationMs: number | null;
+}
+
+export interface Narration {
+  comicId: number;
+  status: NarrationStatus;
+  costUsd: number;
+  /** Playback order: per panel, its narration first, then its lines. */
+  segments: NarrationSegment[];
 }
 
 export interface SceneChoice { sceneId: number; sceneIndex: number; summary: string; reason: string | null }

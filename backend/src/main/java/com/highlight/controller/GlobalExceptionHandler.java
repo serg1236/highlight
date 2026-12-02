@@ -7,6 +7,9 @@ import com.highlight.exception.InvalidRequestException;
 import com.highlight.exception.NoMatchingSceneException;
 import com.highlight.exception.ResourceNotFoundException;
 import com.highlight.exception.UnsupportedBookFormatException;
+import com.highlight.voice.ai.SpeechSynthesisException;
+import com.highlight.voice.ai.VoiceCastingException;
+import com.highlight.voice.ai.VoiceLibraryException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -53,6 +56,15 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(ExtractionException.class)
 	public ProblemDetail handleModelFailure(ExtractionException e) {
 		log.error("Model call failed during request: {}", e.getMessage());
+		return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_GATEWAY, e.getMessage());
+	}
+
+	/**
+	 * A text-to-speech or voice library call, or the voice choice, made while handling the request failed.
+	 */
+	@ExceptionHandler({SpeechSynthesisException.class, VoiceLibraryException.class, VoiceCastingException.class})
+	public ProblemDetail handleVoiceFailure(RuntimeException e) {
+		log.error("Voice call failed during request: {}", e.getMessage());
 		return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_GATEWAY, e.getMessage());
 	}
 

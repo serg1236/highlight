@@ -141,13 +141,13 @@ class BookExtractionServiceImplTest {
 				.thenReturn(response(List.of(ann), 1100, 300));
 		when(extractionClient.extractCharacters(prompt(3, CHAPTER_3), fullRoster))
 				.thenReturn(response(List.of(), 900, 100));
-		when(sceneClient.extractScenes(prompt(1, CHAPTER_1), fullRoster, List.of())).thenReturn(scenes(
+		when(sceneClient.extractScenes(prompt(1, CHAPTER_1), "", fullRoster, List.of())).thenReturn(scenes(
 				new ChunkScenes(List.of(scene("Anna had red hair", 1, "Kitchen", "warm kitchen", "Anna", false)),
 						List.of(new ExtractedSettingClue(SettingClueCategory.TECHNOLOGY, "gas lamps", "red hair", 1)))));
-		when(sceneClient.extractScenes(prompt(2, CHAPTER_2), fullRoster, List.of())).thenReturn(scenes(
+		when(sceneClient.extractScenes(prompt(2, CHAPTER_2), CHAPTER_1, fullRoster, List.of())).thenReturn(scenes(
 				new ChunkScenes(List.of(scene("Ann wore a green coat", 2, "kitchen", "small kitchen", "Ann", true)),
 						List.of())));
-		when(sceneClient.extractScenes(prompt(3, CHAPTER_3), fullRoster, List.of()))
+		when(sceneClient.extractScenes(prompt(3, CHAPTER_3), CHAPTER_1 + "\n\n" + CHAPTER_2, fullRoster, List.of()))
 				.thenReturn(scenes(NO_SCENES));
 		when(extractionClient.mergeCharacters(List.of(
 				new MergeCandidate(0, "Anna", List.of("Ann"), CharacterSex.FEMALE, List.of("red hair")),
@@ -159,7 +159,7 @@ class BookExtractionServiceImplTest {
 				List.of(new ClueSummary(SettingClueCategory.TECHNOLOGY, "gas lamps", "red hair")),
 				List.of(new LocationSummary("Kitchen", List.of("warm kitchen", "small kitchen"))));
 		when(sceneClient.synthesizeWorld(worldInput)).thenReturn(new ExtractionResponse<>(world(
-				List.of(new SynthesizedLocation("Kitchen", List.of("Kitchen"), "Victorian kitchen"))),
+				List.of(new SynthesizedLocation(List.of(0), "Victorian kitchen"))),
 				new TokenUsage(300, 100)));
 
 		var hairStart = TEXT.indexOf("Anna had red hair");
@@ -210,7 +210,7 @@ class BookExtractionServiceImplTest {
 		var service = serviceWithChunkTokens(WHOLE_TEXT_TOKENS, WHOLE_TEXT_TOKENS);
 		var anna = new ExtractedCharacter("Anna", List.of(), CharacterSex.MALE, List.of());
 		when(extractionClient.extractCharacters(prompt(1, TEXT), List.of())).thenReturn(response(List.of(anna), 10, 5));
-		when(sceneClient.extractScenes(prompt(1, TEXT), List.of(new RosterEntry("Anna", List.of())), List.of()))
+		when(sceneClient.extractScenes(prompt(1, TEXT), "", List.of(new RosterEntry("Anna", List.of())), List.of()))
 				.thenReturn(scenes(NO_SCENES));
 		givenEmptyWorld();
 		var expectedCharacters = List.of(new CharacterSnapshot("Anna", CharacterSex.MALE, null, List.of(), List.of()));
@@ -236,7 +236,7 @@ class BookExtractionServiceImplTest {
 				observation(ObservationKind.CLOTHING, ObservationCategory.OUTERWEAR, "green coat",
 						"Ann wore ... a green coat", 2)));
 		when(extractionClient.extractCharacters(prompt(1, TEXT), List.of())).thenReturn(response(List.of(anna), 10, 5));
-		when(sceneClient.extractScenes(prompt(1, TEXT), List.of(new RosterEntry("Anna", List.of())), List.of()))
+		when(sceneClient.extractScenes(prompt(1, TEXT), "", List.of(new RosterEntry("Anna", List.of())), List.of()))
 				.thenReturn(scenes(NO_SCENES));
 		givenEmptyWorld();
 		var coatStart = TEXT.indexOf("Ann wore a green coat");
@@ -308,7 +308,7 @@ class BookExtractionServiceImplTest {
 		givenStoredBook(threeChapters());
 		var service = serviceWithChunkTokens(CHUNK_MAX_TOKENS, CHUNK_MAX_TOKENS);
 		givenNoCharacters();
-		when(sceneClient.extractScenes(prompt(1, CHAPTER_1), List.of(), List.of()))
+		when(sceneClient.extractScenes(prompt(1, CHAPTER_1), "", List.of(), List.of()))
 				.thenThrow(new ExtractionException("Model stopped with max_tokens"));
 		var expectedBook = new BookSnapshot(BookStatus.FAILED, 6, 3, 30, 15, new BigDecimal("0.000045"),
 				"ExtractionException: Model stopped with max_tokens", null);
@@ -332,18 +332,18 @@ class BookExtractionServiceImplTest {
 		var roster = List.of(new RosterEntry("Anna", List.of("Ann", "Annie")));
 		var wholeTextPrompt = prompt(1, CHAPTER_1) + prompt(2, CHAPTER_2) + prompt(3, CHAPTER_3);
 		when(extractionClient.extractCharacters(wholeTextPrompt, List.of())).thenReturn(response(List.of(anna), 10, 5));
-		when(sceneClient.extractScenes(prompt(1, CHAPTER_1), roster, List.of())).thenReturn(scenes(
+		when(sceneClient.extractScenes(prompt(1, CHAPTER_1), "", roster, List.of())).thenReturn(scenes(
 				new ChunkScenes(List.of(scene("Anna had red hair", 1, "Kitchen", "", "Anna", false)), List.of())));
-		when(sceneClient.extractScenes(prompt(2, CHAPTER_2), roster, List.of())).thenReturn(scenes(
+		when(sceneClient.extractScenes(prompt(2, CHAPTER_2), CHAPTER_1, roster, List.of())).thenReturn(scenes(
 				new ChunkScenes(List.of(scene("Ann wore a green coat", 2, "Garden", "", "Ann", true)), List.of())));
-		when(sceneClient.extractScenes(prompt(3, CHAPTER_3), roster, List.of("Kitchen", "Garden"))).thenReturn(
+		when(sceneClient.extractScenes(prompt(3, CHAPTER_3), CHAPTER_1 + "\n\n" + CHAPTER_2, roster, List.of("Kitchen", "Garden"))).thenReturn(
 				scenes(new ChunkScenes(List.of(scene("Annie smiled widely", 3, "Kitchen", "", "Annie", false)),
 						List.of())));
 		var worldInput = new WorldSynthesisInput("Sample", null, List.of(),
 				List.of(new LocationSummary("Kitchen", List.of()), new LocationSummary("Garden", List.of())));
 		when(sceneClient.synthesizeWorld(worldInput)).thenReturn(new ExtractionResponse<>(world(List.of(
-				new SynthesizedLocation("Kitchen", List.of("Kitchen"), "kitchen"),
-				new SynthesizedLocation("Garden", List.of("Garden"), "garden"))), new TokenUsage(10, 5)));
+				new SynthesizedLocation(List.of(0), "kitchen"),
+				new SynthesizedLocation(List.of(1), "garden"))), new TokenUsage(10, 5)));
 		var hairStart = TEXT.indexOf("Anna had red hair");
 		var annStart = TEXT.indexOf("Ann wore a green coat");
 		var smileStart = TEXT.indexOf("Annie smiled widely");
@@ -365,29 +365,71 @@ class BookExtractionServiceImplTest {
 	}
 
 	@Test
+	void extract_sceneCallStopsAfterFrontMatter_missingTextAskedForAgainAndStored() {
+		// given
+		var story = "Anna had red hair. " + "She waited. ".repeat(200) + "Ann wore a green coat.";
+		var text = "All rights reserved.\n\n" + story;
+		var storyStart = text.indexOf(story);
+		book = Book.builder().id(BOOK_ID).title("Sample").originalFilename("sample.txt").format(BookFormat.TXT)
+				.status(BookStatus.UPLOADED).charCount(text.length()).build();
+		when(bookRepository.findById(BOOK_ID)).thenReturn(Optional.of(book));
+		when(bookRepository.save(book)).thenReturn(book);
+		when(contentRepository.findById(BOOK_ID))
+				.thenReturn(Optional.of(BookContent.builder().bookId(BOOK_ID).text(text).build()));
+		when(chapterRepository.findAllByBookIdOrderByChapterIndex(BOOK_ID))
+				.thenReturn(List.of(chapter(10L, 0, 0, text.length())));
+		var service = serviceWithChunkTokens(WHOLE_TEXT_TOKENS, WHOLE_TEXT_TOKENS);
+		when(extractionClient.extractCharacters(prompt(1, text), List.of())).thenReturn(response(List.of(), 10, 5));
+		var frontMatter = new ExtractedScene(false, "All rights reserved", "All rights reserved", 1, false,
+				"Copyright notice.", false, List.of(), "Nowhere", "", "", TimeOfDay.UNKNOWN, "", false, "");
+		var scene = new ExtractedScene(true, "Anna had red hair", "Ann wore a green coat.", 1, false, "summary", false,
+				List.of(), "Kitchen", "", "", TimeOfDay.DAY, "", false, "");
+		when(sceneClient.extractScenes(prompt(1, text), "", List.of(), List.of()))
+				.thenReturn(scenes(new ChunkScenes(List.of(frontMatter), List.of())));
+		var gapPrompt = "[[CHAPTER 1: Chapter 1 (continued)]]\n" + text.substring(text.indexOf(".\n\n") + 3) + "\n\n";
+		when(sceneClient.extractScenes(gapPrompt, "All rights reserved.", List.of(), List.of()))
+				.thenReturn(scenes(new ChunkScenes(List.of(scene), List.of())));
+		when(sceneClient.synthesizeWorld(new WorldSynthesisInput("Sample", null, List.of(),
+				List.of(new LocationSummary("Kitchen", List.of())))))
+				.thenReturn(new ExtractionResponse<>(world(List.of(new SynthesizedLocation(List.of(0), "kitchen"))),
+						new TokenUsage(10, 5)));
+		var expectedScenes = List.of(new SceneSnapshot(0, 10L, storyStart, text.length() - 1, "Kitchen", List.of()));
+
+		// when
+		service.extract(BOOK_ID);
+
+		// then
+		verify(sceneRepository).saveAll(scenesCaptor.capture());
+		assertEquals(expectedScenes, sceneSnapshots(scenesCaptor.getValue()));
+		// characters 10 + 5, two scene calls 1000 + 100 each, world 10 + 5
+		assertEquals(new BookSnapshot(BookStatus.GENERATING_CHARACTERS, 2, 2, 2020, 210, new BigDecimal("0.002230"),
+				null, "en"), snapshot(book));
+	}
+
+	@Test
 	void extract_sceneCallsInOneWave_runConcurrentlyAndApplyInChunkOrder() {
 		// given
 		givenStoredBook(threeChapters());
 		givenNoCharacters();
 		var secondCallStarted = new CountDownLatch(1);
-		when(sceneClient.extractScenes(prompt(1, CHAPTER_1), List.of(), List.of())).thenAnswer(invocation -> {
+		when(sceneClient.extractScenes(prompt(1, CHAPTER_1), "", List.of(), List.of())).thenAnswer(invocation -> {
 			if (!secondCallStarted.await(5, TimeUnit.SECONDS)) {
 				throw new IllegalStateException("Chunk 2 was not called while chunk 1 was running");
 			}
 			return scenes(new ChunkScenes(List.of(scene("Anna had red hair", 1, "Kitchen", "", "Anna", false)),
 					List.of()));
 		});
-		when(sceneClient.extractScenes(prompt(2, CHAPTER_2), List.of(), List.of())).thenAnswer(invocation -> {
+		when(sceneClient.extractScenes(prompt(2, CHAPTER_2), CHAPTER_1, List.of(), List.of())).thenAnswer(invocation -> {
 			secondCallStarted.countDown();
 			return scenes(new ChunkScenes(List.of(scene("Ann wore a green coat", 2, "Garden", "", "Ann", true)),
 					List.of()));
 		});
-		when(sceneClient.extractScenes(prompt(3, CHAPTER_3), List.of(), List.of())).thenReturn(scenes(NO_SCENES));
+		when(sceneClient.extractScenes(prompt(3, CHAPTER_3), CHAPTER_1 + "\n\n" + CHAPTER_2, List.of(), List.of())).thenReturn(scenes(NO_SCENES));
 		var worldInput = new WorldSynthesisInput("Sample", null, List.of(),
 				List.of(new LocationSummary("Kitchen", List.of()), new LocationSummary("Garden", List.of())));
 		when(sceneClient.synthesizeWorld(worldInput)).thenReturn(new ExtractionResponse<>(world(List.of(
-				new SynthesizedLocation("Kitchen", List.of("Kitchen"), "kitchen"),
-				new SynthesizedLocation("Garden", List.of("Garden"), "garden"))), new TokenUsage(10, 5)));
+				new SynthesizedLocation(List.of(0), "kitchen"),
+				new SynthesizedLocation(List.of(1), "garden"))), new TokenUsage(10, 5)));
 		var hairStart = TEXT.indexOf("Anna had red hair");
 		var annStart = TEXT.indexOf("Ann wore a green coat");
 		var expectedScenes = List.of(
@@ -416,7 +458,7 @@ class BookExtractionServiceImplTest {
 		});
 		var service = serviceWithChunkTokens(WHOLE_TEXT_TOKENS, WHOLE_TEXT_TOKENS);
 		when(extractionClient.extractCharacters(prompt(1, TEXT), List.of())).thenReturn(response(List.of(), 10, 5));
-		when(sceneClient.extractScenes(prompt(1, TEXT), List.of(), List.of())).thenReturn(scenes(NO_SCENES));
+		when(sceneClient.extractScenes(prompt(1, TEXT), "", List.of(), List.of())).thenReturn(scenes(NO_SCENES));
 		givenEmptyWorld();
 		var expectedStatuses = List.of(BookStatus.EXTRACTING_CHARACTERS, BookStatus.EXTRACTING_CHARACTERS,
 				BookStatus.EXTRACTING_SCENES, BookStatus.EXTRACTING_SCENES, BookStatus.GENERATING_CHARACTERS);
@@ -445,7 +487,7 @@ class BookExtractionServiceImplTest {
 		when(settingRepository.findById(BOOK_ID)).thenReturn(Optional.of(oldSetting));
 		when(characterRepository.findAllByBookId(BOOK_ID)).thenReturn(oldCharacters);
 		when(extractionClient.extractCharacters(prompt(1, TEXT), List.of())).thenReturn(response(List.of(), 10, 5));
-		when(sceneClient.extractScenes(prompt(1, TEXT), List.of(), List.of())).thenReturn(scenes(NO_SCENES));
+		when(sceneClient.extractScenes(prompt(1, TEXT), "", List.of(), List.of())).thenReturn(scenes(NO_SCENES));
 		givenEmptyWorld();
 
 		// when
@@ -471,7 +513,7 @@ class BookExtractionServiceImplTest {
 		// then
 		verify(bookRepository, never()).save(any(Book.class));
 		verify(extractionClient, never()).extractCharacters(any(), anyList());
-		verify(sceneClient, never()).extractScenes(any(), anyList(), anyList());
+		verify(sceneClient, never()).extractScenes(any(), any(), anyList(), anyList());
 	}
 
 	@Test
@@ -501,10 +543,12 @@ class BookExtractionServiceImplTest {
 		var properties = new AnthropicProperties("key", "https://api.anthropic.com", "claude-haiku-5-5", 32000,
 				new AnthropicProperties.Effort("medium", "low"), Duration.ofMinutes(1), 0, pricing);
 		var quoteLocator = new QuoteLocator();
+		var sceneLocator = new SceneLocator(quoteLocator);
 		return new BookExtractionServiceImpl(bookRepository, contentRepository, chapterRepository,
 				characterRepository, sceneRepository, locationRepository, settingRepository, clueRepository,
-				extractionClient, sceneClient, new BookChunker(), quoteLocator, new CharacterMerger(),
-				new SceneAssembler(quoteLocator), new LocationMerger(), new SettingAssembler(quoteLocator),
+				extractionClient, sceneClient, new SceneExtractor(sceneClient, sceneLocator, new SceneCoverage()),
+				new BookChunker(), quoteLocator, new CharacterMerger(),
+				new SceneAssembler(sceneLocator), new LocationMerger(), new SettingAssembler(quoteLocator),
 				new CostCalculator(properties), new ExtractionProperties(chunkTokens, sceneChunkTokens, 1,
 				sceneParallelism));
 	}
@@ -527,9 +571,9 @@ class BookExtractionServiceImplTest {
 	}
 
 	private void givenNoScenes() {
-		when(sceneClient.extractScenes(prompt(1, CHAPTER_1), List.of(), List.of())).thenReturn(scenes(NO_SCENES));
-		when(sceneClient.extractScenes(prompt(2, CHAPTER_2), List.of(), List.of())).thenReturn(scenes(NO_SCENES));
-		when(sceneClient.extractScenes(prompt(3, CHAPTER_3), List.of(), List.of())).thenReturn(scenes(NO_SCENES));
+		when(sceneClient.extractScenes(prompt(1, CHAPTER_1), "", List.of(), List.of())).thenReturn(scenes(NO_SCENES));
+		when(sceneClient.extractScenes(prompt(2, CHAPTER_2), CHAPTER_1, List.of(), List.of())).thenReturn(scenes(NO_SCENES));
+		when(sceneClient.extractScenes(prompt(3, CHAPTER_3), CHAPTER_1 + "\n\n" + CHAPTER_2, List.of(), List.of())).thenReturn(scenes(NO_SCENES));
 	}
 
 	private void givenEmptyWorld() {
@@ -565,7 +609,7 @@ class BookExtractionServiceImplTest {
 	 */
 	private static ExtractedScene scene(String quote, int chapter, String location, String locationDescription,
 										String character, boolean speaks) {
-		return new ExtractedScene(quote, quote, chapter, false, "summary", speaks,
+		return new ExtractedScene(true, quote, quote, chapter, false, "summary", speaks,
 				List.of(new ScenePresence(character, speaks)), location, locationDescription, "", TimeOfDay.DAY, "",
 				false, "");
 	}
