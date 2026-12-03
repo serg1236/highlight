@@ -12,6 +12,7 @@ import com.highlight.repository.ComicPanelImageRepository;
 import com.highlight.repository.ComicPanelLineRepository;
 import com.highlight.repository.ComicPanelRepository;
 import com.highlight.repository.ComicRepository;
+import com.highlight.service.support.ArchivedBookGuard;
 import com.highlight.service.support.ImageStorage;
 import com.highlight.voice.ai.SpeechSynthesisClient;
 import com.highlight.voice.config.VoiceConfig;
@@ -94,6 +95,8 @@ public class NarrationServiceImpl implements NarrationService {
 
 	private final VoiceProperties properties;
 
+	private final ArchivedBookGuard archivedBookGuard;
+
 	@Qualifier(VoiceConfig.SPEECH_EXECUTOR)
 	private final Executor speechExecutor;
 
@@ -123,6 +126,7 @@ public class NarrationServiceImpl implements NarrationService {
 			throw new ConflictException(NOT_CONFIGURED);
 		}
 		var comic = requireReadyComic(comicId);
+		archivedBookGuard.requireNotArchived(comic.getBookId());
 		if (castingComics.contains(comicId)) {
 			return toDto(comicId, plan(comic, false).segments());
 		}

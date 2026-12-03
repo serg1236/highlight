@@ -28,6 +28,17 @@ public interface BookRepository extends JpaRepository<Book, Long> {
 			where b.id = :bookId""")
 	int updateStatus(Long bookId, BookStatus status, String errorMessage, Instant now);
 
+	boolean existsByIdAndArchivedAtIsNotNull(Long id);
+
+	/**
+	 * Sets the archive time in place, so concurrent usage updates of portrait jobs are not overwritten; null puts the
+	 * book back on the shelf.
+	 */
+	@Transactional
+	@Modifying
+	@Query("update Book b set b.archivedAt = :archivedAt where b.id = :bookId")
+	int updateArchivedAt(Long bookId, Instant archivedAt);
+
 	/**
 	 * Adds the usage of one portrait job atomically; several jobs of a book run at once.
 	 */

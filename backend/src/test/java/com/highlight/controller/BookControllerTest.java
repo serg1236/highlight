@@ -2,6 +2,7 @@ package com.highlight.controller;
 
 import com.highlight.dto.*;
 import com.highlight.entity.*;
+import com.highlight.exception.ConflictException;
 import com.highlight.exception.ResourceNotFoundException;
 import com.highlight.exception.UnsupportedBookFormatException;
 import com.highlight.service.BookService;
@@ -20,6 +21,7 @@ import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 
 import static org.mockito.Mockito.*;
@@ -131,6 +133,62 @@ class BookControllerTest {
 
 		// when / then
 		mockMvc.perform(delete("/api/books/9"))
+				.andExpect(status().isNotFound());
+	}
+
+	@Test
+	void archiveBook_ok() throws Exception {
+		// given
+		var dto = book(BookStatus.READY);
+		dto.setArchivedAt(Instant.parse("2026-12-03T10:00:00Z"));
+		when(bookService.archive(1L)).thenReturn(dto);
+
+		// when / then
+		mockMvc.perform(post("/api/books/1/archive"))
+				.andExpect(status().isOk())
+				.andExpect(content().json(JSON.writeValueAsString(dto), JsonCompareMode.STRICT));
+	}
+
+	@Test
+	void archiveBook_stillReading_conflict() throws Exception {
+		// given
+		when(bookService.archive(1L)).thenThrow(new ConflictException("Book 1 is UPLOADED"));
+
+		// when / then
+		mockMvc.perform(post("/api/books/1/archive"))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.detail").value("Book 1 is UPLOADED"));
+	}
+
+	@Test
+	void archiveBook_notFound() throws Exception {
+		// given
+		when(bookService.archive(9L)).thenThrow(new ResourceNotFoundException("Book 9 not found"));
+
+		// when / then
+		mockMvc.perform(post("/api/books/9/archive"))
+				.andExpect(status().isNotFound());
+	}
+
+	@Test
+	void restoreBook_ok() throws Exception {
+		// given
+		var dto = book(BookStatus.READY);
+		when(bookService.restore(1L)).thenReturn(dto);
+
+		// when / then
+		mockMvc.perform(delete("/api/books/1/archive"))
+				.andExpect(status().isOk())
+				.andExpect(content().json(JSON.writeValueAsString(dto), JsonCompareMode.STRICT));
+	}
+
+	@Test
+	void restoreBook_notFound() throws Exception {
+		// given
+		when(bookService.restore(9L)).thenThrow(new ResourceNotFoundException("Book 9 not found"));
+
+		// when / then
+		mockMvc.perform(delete("/api/books/9/archive"))
 				.andExpect(status().isNotFound());
 	}
 

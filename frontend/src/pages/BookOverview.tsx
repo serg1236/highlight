@@ -3,9 +3,10 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Climb, Icon } from '../art/Art';
 import { useCharacters, useComics, useCreateComic, useDeleteBook, useScenes, useSetting } from '../api/hooks';
 import { useBookContext } from '../components/BookLayout';
+import { ArchiveButton } from '../components/ArchiveButton';
 import { ComicThumb, comicTitle } from '../components/ComicThumb';
 import { pickedSceneState } from '../components/SceneAlternatives';
-import { ConfirmSheet, ErrorLine, Note, PanelCountField, Porthole, Tag } from '../components/ui';
+import { ConfirmSheet, ErrorLine, Note, PanelCountField, Porthole, Tag, useToast } from '../components/ui';
 import { capitalize, languageName, shortName } from '../lib/format';
 import { BOOK_STATUS, BOOK_STEPS, COMIC_STATUS, errorMessage } from '../lib/status';
 import { BookProgress } from './Shelf';
@@ -79,7 +80,7 @@ function Extracting({ book }: { book: ReturnType<typeof useBookContext>['book'] 
 }
 
 export default function BookOverview() {
-	const { book, usable } = useBookContext();
+	const { book, usable, readOnly } = useBookContext();
 	const characters = useCharacters(book.id, usable);
 	const scenes = useScenes(book.id, false, usable);
 	const setting = useSetting(book.id, usable);
@@ -87,6 +88,7 @@ export default function BookOverview() {
 	const del = useDeleteBook();
 	const navigate = useNavigate();
 	const [confirm, setConfirm] = useState(false);
+	const [toast, showToast] = useToast();
 	const st = BOOK_STATUS[book.status];
 	const lang = languageName(book.language);
 
@@ -107,8 +109,17 @@ export default function BookOverview() {
 						{lang && <Tag>{lang}</Tag>}
 					</div>
 				</div>
-				<button className="btn btn--sm btn--danger" onClick={() => setConfirm(true)}><Icon name="trash" /><span>Delete</span></button>
+				<div className="row">
+					<ArchiveButton book={book} onDone={showToast} />
+					<button className="btn btn--sm btn--danger" onClick={() => setConfirm(true)}><Icon name="trash" /><span>Delete</span></button>
+				</div>
 			</div>
+
+			{readOnly && (
+				<div style={{ marginBottom: 'var(--s5)' }}>
+					<Note icon="buoy" title="This book is in the archive">You can read and look at everything. Return it to the shelf to make comics or change anything.</Note>
+				</div>
+			)}
 
 			{book.status === 'READY' && book.errorMessage && (
 				<Note kind="warn" title="Almost everything worked">{book.errorMessage}</Note>
@@ -123,9 +134,9 @@ export default function BookOverview() {
 							<Note kind="warn" icon="brush" title="Drawing portraits">{st.help}</Note>
 						</div>
 					)}
-					<Composer bookId={book.id} examples={examples} />
+					{!readOnly && <Composer bookId={book.id} examples={examples} />}
 
-					<section style={{ marginTop: 'var(--s6)' }}>
+					<section style={{ marginTop: readOnly ? 0 : 'var(--s6)' }}>
 						<div className="section-head">
 							<h2>Cast</h2>
 							<Link to="cast">All {cast.length}</Link>
@@ -175,7 +186,7 @@ export default function BookOverview() {
 									</Link>
 								);
 							})}
-							{comics.data?.length === 0 && <p className="soft" style={{ margin: 0 }}>No comics yet. Describe a moment above.</p>}
+							{comics.data?.length === 0 && <p className="soft" style={{ margin: 0 }}>No comics yet.{!readOnly && ' Describe a moment above.'}</p>}
 						</section>
 					</div>
 				</>
@@ -187,11 +198,12 @@ export default function BookOverview() {
 				confirmLabel="Delete book"
 				busy={del.isPending}
 				onClose={() => setConfirm(false)}
-				onConfirm={() => del.mutate(book.id, { onSuccess: () => navigate('/') })}
+				onConfirm={() => del.mutate(book.id, { onSuccess: () => navigate(readOnly ? '/archive' : '/') })}
 			>
-				<p>“{book.title}” goes off the shelf with its characters, scenes, portraits and comics. This can't be undone.</p>
+				<p>“{book.title}” {readOnly ? 'leaves the archive' : 'goes off the shelf'} with its characters, scenes, portraits and comics. This can't be undone.</p>
 				{del.isError && <ErrorLine>{errorMessage(del.error)}</ErrorLine>}
 			</ConfirmSheet>
+			{toast}
 		</>
 	);
 }

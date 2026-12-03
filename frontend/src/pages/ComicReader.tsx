@@ -69,8 +69,8 @@ const SHOT: Record<Panel['shot'], string> = {
 	ESTABLISHING: 'Establishing', WIDE: 'Wide', MEDIUM: 'Medium', CLOSE_UP: 'Close-up', OVER_THE_SHOULDER: 'Over the shoulder',
 };
 
-function PanelMeta({ panel, comicId, canRedraw, portraits, charCount, onReset, edited }: {
-	panel: Panel; comicId: number; canRedraw: boolean; portraits: Map<number, number | null>; charCount: number; onReset: () => void; edited: boolean;
+function PanelMeta({ panel, comicId, canRedraw, portraits, charCount, onReset, canReset }: {
+	panel: Panel; comicId: number; canRedraw: boolean; portraits: Map<number, number | null>; charCount: number; onReset: () => void; canReset: boolean;
 }) {
 	const redraw = useRedrawPanel(comicId);
 	const [open, setOpen] = useState(false);
@@ -104,7 +104,7 @@ function PanelMeta({ panel, comicId, canRedraw, portraits, charCount, onReset, e
 				{drawingNewer && <Tag className="tag--info" icon="brush">Drawing v{latest.version}</Tag>}
 				{failedNewer && <Tag className="tag--bad" title={latest.errorMessage ?? undefined}>v{latest.version} failed</Tag>}
 				<span style={{ marginLeft: 'auto' }} className="row">
-					{edited && <button className="btn btn--ghost btn--sm" onClick={onReset} title="Put the words and bubbles back as they came"><Icon name="refresh" />Reset</button>}
+					{canReset && <button className="btn btn--ghost btn--sm" onClick={onReset} title="Put the words and bubbles back as they came"><Icon name="refresh" />Reset</button>}
 					{canRedraw && <button className="btn btn--ghost btn--sm" aria-expanded={open} onClick={() => setOpen((o) => !o)}><Icon name="brush" />Draw again</button>}
 				</span>
 			</div>
@@ -129,8 +129,8 @@ function PanelMeta({ panel, comicId, canRedraw, portraits, charCount, onReset, e
  * "Choosing voices…" while characters without a voice get one, "Learning to speak…" while clips are generated,
  * "Let them speak" once there is something to play.
  */
-function VoiceControls({ narration, loadError, giving, giveError, onGive, onSpeak }: {
-	narration: Narration | undefined; loadError: unknown; giving: boolean; giveError: unknown; onGive: () => void; onSpeak: () => void;
+function VoiceControls({ narration, loadError, giving, giveError, readOnly, onGive, onSpeak }: {
+	narration: Narration | undefined; loadError: unknown; giving: boolean; giveError: unknown; readOnly: boolean; onGive: () => void; onSpeak: () => void;
 }) {
 	const status = narration?.status;
 	const total = narration?.segments.length ?? 0;
@@ -138,7 +138,7 @@ function VoiceControls({ narration, loadError, giving, giveError, onGive, onSpea
 	const failed = narration?.segments.filter((s) => s.status === 'FAILED').length ?? 0;
 	const casting = status === 'CASTING';
 	const learning = giving || casting || status === 'GENERATING';
-	const canGive = !learning && (status === 'NONE' || status === 'OUTDATED' || status === 'FAILED');
+	const canGive = !readOnly && !learning && (status === 'NONE' || status === 'OUTDATED' || status === 'FAILED');
 	const canSpeak = !learning && (status === 'READY' || status === 'OUTDATED' || (status === 'FAILED' && done > 0));
 	return (
 		<>
@@ -157,10 +157,10 @@ function VoiceControls({ narration, loadError, giving, giveError, onGive, onSpea
 					<Icon name="play" />Let them speak
 				</button>
 			)}
-			{!narration && !loadError && !learning && (
+			{!readOnly && !narration && !loadError && !learning && (
 				<button className="btn btn--sm" disabled><Icon name="bubble" />Give them voice</button>
 			)}
-			{status === 'FAILED' && failed > 0 && (
+			{status === 'FAILED' && failed > 0 && !readOnly && (
 				<ErrorLine>{failed === 1 ? 'One line' : `${failed} lines`} couldn't be voiced. Give them voice again to retry.</ErrorLine>
 			)}
 			{!!giveError && <ErrorLine>{errorMessage(giveError)}</ErrorLine>}
@@ -183,10 +183,15 @@ function PlayerBar({ player, panelNumber, panelCount }: { player: NarrationPlaye
 	);
 }
 
+/** The narrator's passage, shown under its panel while the comic is read aloud; glows while it is spoken. */
+function PanelNarration({ text, speaking }: { text: string; speaking: boolean }) {
+	return <figcaption className={`panel-narration${speaking ? ' is-speaking' : ''}`}>{text}</figcaption>;
+}
+
 const prefersReducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export default function ComicReader() {
-	const { book } = useBookContext();
+	const { book, readOnly } = useBookContext();
 	const comicId = Number(useParams().comicId);
 	const comicQ = useComic(comicId);
 	const scenes = useScenes(book.id);
@@ -227,6 +232,7 @@ export default function ComicReader() {
 	const figures = useRef(new Map<number, HTMLElement>());
 	const activePanelId = player.step?.panelId;
 	const speakingLineIndex = player.step?.kind === 'clip' ? player.step.lineIndex : null;
+	const narratorSpeaking = player.step?.kind === 'clip' && player.step.lineIndex === null;
 	// A panel drawn again shows new words, so the narration is checked again whenever the images shown change.
 	const shownImages = panels.map((p) => currentPanelImage(p)?.id ?? 0).join(',');
 	useEffect(() => {
@@ -290,17 +296,17 @@ export default function ComicReader() {
 					<div className="row">
 						{comic.status === 'READY' && drawnCount > 0 && !preview && (
 							<VoiceControls narration={narrationQ.data} loadError={narrationQ.error} giving={giveVoice.isPending}
-								giveError={giveVoice.error} onGive={() => giveVoice.mutate()} onSpeak={speak} />
+								giveError={giveVoice.error} readOnly={readOnly} onGive={() => giveVoice.mutate()} onSpeak={speak} />
 						)}
 						<button className="btn btn--sm btn--lamp" onClick={download} disabled={exporting || drawnCount === 0}>
 							<Icon name="download" />{exporting ? 'Making the image…' : 'Download'}
 						</button>
-						{finished && scene?.startOffset != null && !preview && (
+						{finished && scene?.startOffset != null && !preview && !readOnly && (
 							<button className="btn btn--sm" onClick={() => setAnother(true)} title="Draw one more comic of this scene">
 								<Icon name="plus" />Create another
 							</button>
 						)}
-						<button className="btn btn--sm btn--danger" onClick={() => setConfirm(true)}><Icon name="trash" /><span>Delete</span></button>
+						{!readOnly && <button className="btn btn--sm btn--danger" onClick={() => setConfirm(true)}><Icon name="trash" /><span>Delete</span></button>}
 					</div>
 				</div>
 				<div className="row" style={{ gap: 6 }}>
@@ -309,14 +315,14 @@ export default function ComicReader() {
 					{scene && <Link to="../../scenes" relative="path" className="small">Scene {scene.sceneIndex + 1}{percentIn(scene.startOffset, book.charCount) ? ` · ${percentIn(scene.startOffset, book.charCount)}` : ''}</Link>}
 				</div>
 				{comic.selectionReason && <p className="why" style={{ margin: 0 }}>{comic.selectionReason}</p>}
-				<SceneAlternatives comic={comic} charCount={book.charCount} />
+				{!readOnly && <SceneAlternatives comic={comic} charCount={book.charCount} />}
 				{working && (finished ? (
 					<Note icon="brush" title="Drawing a panel again">The new version shows up here when it is ready.</Note>
 				) : (
 					<Note icon="brush" title={comic.status === 'DRAWING_PANELS' ? `Drawing panels · ${drawnCount} of ${panels.length} done` : st.label}>{st.help}</Note>
 				))}
-				{comic.status === 'FAILED' && <Note kind="bad" title={st.label}>{comic.errorMessage ?? st.help} You can draw single panels again below, or delete this comic and make a new one.</Note>}
-				{comic.status === 'READY' && drawnCount > 0 && !preview && <p className="hint" style={{ margin: 0 }}>{st.help} Your changes to the words and bubbles are saved.</p>}
+				{comic.status === 'FAILED' && <Note kind="bad" title={st.label}>{comic.errorMessage ?? st.help}{!readOnly && ' You can draw single panels again below, or delete this comic and make a new one.'}</Note>}
+				{comic.status === 'READY' && drawnCount > 0 && !preview && !readOnly && <p className="hint" style={{ margin: 0 }}>{st.help} Your changes to the words and bubbles are saved.</p>}
 				{preview && (
 					<PlayerBar player={{ ...player, stop: stopPreview }} panelCount={panels.length}
 						panelNumber={panels.findIndex((p) => p.id === activePanelId) + 1} />
@@ -349,16 +355,17 @@ export default function ComicReader() {
 								onCommitBubbles={onCommitBubbles}
 								onCaptions={onCaptions}
 								onFontFraction={onFontFraction}
-								readOnly={preview}
+								readOnly={preview || readOnly}
 								speakingLineIndex={preview && activePanelId === p.id ? speakingLineIndex : null}
 							/>
+							{preview && p.narration && <PanelNarration text={p.narration} speaking={narratorSpeaking && activePanelId === p.id} />}
 							{!preview && <PanelMeta
 								panel={p}
 								comicId={comic.id}
-								canRedraw={finished}
+								canRedraw={finished && !readOnly}
 								portraits={portraits}
 								charCount={book.charCount}
-								edited={!!edited}
+								canReset={!!edited && !readOnly}
 								onReset={() => img && onReset(img)}
 							/>}
 						</figure>

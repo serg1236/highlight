@@ -14,6 +14,7 @@ import com.highlight.entity.*;
 import com.highlight.exception.ConflictException;
 import com.highlight.exception.ResourceNotFoundException;
 import com.highlight.repository.*;
+import com.highlight.service.support.ArchivedBookGuard;
 import com.highlight.service.support.CostCalculator;
 import com.highlight.service.support.ImageStorage;
 import com.highlight.service.support.PortraitPrompts;
@@ -93,6 +94,9 @@ class PortraitServiceImplTest {
 
 	@Mock
 	private ImageStorage imageStorage;
+
+	@Mock
+	private ArchivedBookGuard archivedBookGuard;
 
 	/**
 	 * In-memory rows behind the portrait repository mock.
@@ -445,6 +449,35 @@ class PortraitServiceImplTest {
 	}
 
 	@Test
+	void requestPortrait_archivedBook_shouldThrowException() {
+		// given
+		var service = service(queuedJobs::add, 8);
+		givenSubject(subject(5L, 150, 3, 1));
+		givenArchivedBook();
+
+		// when / then
+		assertThrows(ConflictException.class, () -> service.requestPortrait(5L, null));
+		assertTrue(rows.isEmpty());
+	}
+
+	/**
+	 * Comics started before the book was archived still get their portraits.
+	 */
+	@Test
+	void ensurePortrait_doesNotCheckArchive() {
+		// given
+		var service = service(queuedJobs::add, 8);
+		givenSubject(subject(5L, 150, 3, 1));
+		givenReadyBook();
+
+		// when
+		service.ensurePortrait(5L, 100);
+
+		// then
+		verifyNoInteractions(archivedBookGuard);
+	}
+
+	@Test
 	void ensurePortrait_readySlot_completesAtOnce() {
 		// given
 		var service = service(queuedJobs::add, 8);
@@ -613,6 +646,18 @@ class PortraitServiceImplTest {
 	}
 
 	@Test
+	void edit_archivedBook_shouldThrowException() {
+		// given
+		var service = service(queuedJobs::add, 8);
+		givenArchivedBook();
+		var source = row(5L, PortraitKind.BASE, PortraitStatus.READY, 0, 1);
+
+		// when / then
+		assertThrows(ConflictException.class, () -> service.edit(source.getId(), "add a hat"));
+		assertTrue(queuedJobs.isEmpty());
+	}
+
+	@Test
 	void edit_unknownPortrait_shouldThrowException() {
 		var service = service(queuedJobs::add, 8);
 
@@ -710,6 +755,10 @@ class PortraitServiceImplTest {
 		assertThrows(ResourceNotFoundException.class, () -> service.getImage(pending.getId()));
 	}
 
+	private void givenArchivedBook() {
+		doThrow(new ConflictException("Book 1 is archived")).when(archivedBookGuard).requireNotArchived(BOOK_ID);
+	}
+
 	private PortraitServiceImpl service(Executor executor, int eagerCount) {
 		var anthropic = new AnthropicProperties("key", "https://api.anthropic.com", "claude-haiku-5-5", 32000,
 				new AnthropicProperties.Effort("medium", "low"), Duration.ofMinutes(1), 0,
@@ -719,7 +768,7 @@ class PortraitServiceImplTest {
 				new ImageProperties.Pricing(new BigDecimal("0.30"), new BigDecimal("30.00")));
 		return new PortraitServiceImpl(portraitRepository, styleRepository, bookRepository, characterRepository,
 				settingRepository, subjectLoader, descriptionClient, imageClient, imageStorage,
-				new CostCalculator(anthropic), image, new PortraitProperties(eagerCount, 2), executor);
+				new CostCalculator(anthropic), archivedBookGuard, image, new PortraitProperties(eagerCount, 2), executor);
 	}
 
 	/**

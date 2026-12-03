@@ -48,6 +48,8 @@ public class BookDto {
 
 	private String errorMessage;
 
+	private Instant archivedAt;
+
 	private Instant createdAt;
 
 	private Instant updatedAt;

@@ -9,14 +9,19 @@ import { Empty, Loading } from './ui';
 
 interface Section { path: string; key: string; icon: string; label: string; count?: number }
 
-export interface BookContext { book: Book; usable: boolean }
+export interface BookContext {
+	book: Book;
+	usable: boolean;
+	/** The book is archived: it can be looked at, not changed. */
+	readOnly: boolean;
+}
 export const useBookContext = () => useOutletContext<BookContext>();
 
 /** Which signpost section a path belongs to, and where its back arrow leads. */
-function routeInfo(pathname: string, base: string): { section: string; back: string } {
+function routeInfo(pathname: string, base: string, home: string): { section: string; back: string } {
 	const rest = pathname.slice(base.length).replace(/^\//, '');
 	const [first, second] = rest.split('/');
-	if (!first) return { section: 'overview', back: '/' };
+	if (!first) return { section: 'overview', back: home };
 	if (first === 'cast') return { section: 'cast', back: second ? `${base}/cast` : base };
 	if (first === 'comics') return { section: 'comics', back: second ? `${base}/comics` : base };
 	return { section: first, back: base };
@@ -39,7 +44,9 @@ export default function BookLayout() {
 	}, [qc, bookId, usable, book?.status, book?.updatedAt]);
 
 	const base = `/books/${bookId}`;
-	const { section, back } = routeInfo(pathname, base);
+	const readOnly = book?.archivedAt != null;
+	const home = readOnly ? '/archive' : '/';
+	const { section, back } = routeInfo(pathname, base, home);
 	const sections: Section[] = [
 		{ path: base, key: 'overview', icon: 'lighthouse', label: 'Overview' },
 		{ path: `${base}/cast`, key: 'cast', icon: 'cast', label: 'Cast', count: characters.data?.length },
@@ -62,7 +69,7 @@ export default function BookLayout() {
 				Cast, scenes, world and comics open once the portraits start.
 			</Empty>
 		);
-	} else body = <Outlet context={{ book, usable } satisfies BookContext} />;
+	} else body = <Outlet context={{ book, usable, readOnly } satisfies BookContext} />;
 
 	return (
 		<>
@@ -70,7 +77,7 @@ export default function BookLayout() {
 				<nav className="rail" aria-label="Book">
 					<Link className="brand" to="/"><Mark />highlight</Link>
 					<ul className="signpost">
-						<li><Link className="sign sign--back" to="/"><Icon name="back" />Shelf</Link></li>
+						<li><Link className="sign sign--back" to={home}><Icon name="back" />{readOnly ? 'Archive' : 'Shelf'}</Link></li>
 						{sections.map((s) => (
 							<li key={s.key}>
 								<Link

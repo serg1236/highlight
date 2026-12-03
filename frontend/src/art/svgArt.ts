@@ -37,6 +37,7 @@ export const ICONS: Record<string, string> = {
 	face: '<circle cx="12" cy="12" r="8.5"/><path d="M9 10.2v.4M15 10.2v.4M9 14.8c1.7 1.5 4.3 1.5 6 0"/>',
 	hanger: '<path d="M10 6.5a2 2 0 112 2v1.6"/><path d="M12 10.1L3.7 15.7c-.8.6-.4 1.8.6 1.8h15.4c1 0 1.4-1.2.6-1.8z"/>',
 	hat: '<path d="M8 15.2V5.5c0-.6.4-1 1-1h6c.6 0 1 .4 1 1v9.7"/><path d="M3.5 17.5c2.5-1.6 14.5-1.6 17 0"/><path d="M8 12.2h8"/>',
+	buoy: '<circle cx="12" cy="4.2" r="1.7"/><path d="M11 6l-2 6M13 6l2 6M10.2 9h3.6"/><path d="M6 18v-4.6c0-.8.6-1.4 1.4-1.4h9.2c.8 0 1.4.6 1.4 1.4V18"/><path d="M6 15.4h12"/><path d="M2.5 20q2.4-2 4.75 0t4.75 0 4.75 0 4.75 0"/>',
 	anchor: '<circle cx="12" cy="5.5" r="2"/><path d="M12 7.5V20M8 11h8M4.5 13.5c.4 4 3.6 6.5 7.5 6.5s7.1-2.5 7.5-6.5"/>',
 	filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
 	download: '<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M4.5 19.5h15"/>',
@@ -133,6 +134,23 @@ export function bottle(): string {
 			<path class="o" style="stroke:var(--card);stroke-width:3" d="M34 45h30"/>
 		</g>
 		<g class="waves"><path class="o f-sea-soft" d="M0 92q11-8 22 0t22 0 22 0 22 0 22 0 22 0 22 0 22 0v20H0z"/></g>
+	</svg>`;
+}
+
+/** The archive's buoy: a small channel marker with a lamp, floating in its own ripple. */
+export function buoy(): string {
+	return `<svg class="art buoy" viewBox="0 0 80 104" aria-hidden="true">
+		<g class="buoy__float">
+			<g class="rays"><path d="M27 6l-7-3M26 14h-9M53 6l7-3M54 14h9" style="stroke-width:3"/></g>
+			<path class="o f-none" d="M35 24L26 56M45 24l9 32M32 35h16M29 46h22M32 35l19 11M48 35L29 46" style="stroke-width:2.4"/>
+			<circle class="o f-lamp" cx="40" cy="14" r="8" style="stroke-width:2"/>
+			<circle class="f-core" cx="40" cy="13" r="3.5"/>
+			<rect class="f-ink" x="32" y="21" width="16" height="4.5" rx="1.5"/>
+			<path class="f-rust" d="M16 59q0-5 6-5h36q6 0 6 5v30q0 8-24 8t-24-8z"/>
+			<path class="f-tower" d="M16 68h48v10H16z"/>
+			<path class="o f-none" d="M16 59q0-5 6-5h36q6 0 6 5v30q0 8-24 8t-24-8z" style="stroke-width:2"/>
+		</g>
+		<path class="o f-sea-soft" d="M0 88q10-8 20 0t20 0 20 0 20 0q-4 15-40 15T0 88z" style="stroke-width:2"/>
 	</svg>`;
 }
 

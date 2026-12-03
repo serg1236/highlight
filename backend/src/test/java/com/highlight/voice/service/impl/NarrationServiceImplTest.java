@@ -13,6 +13,7 @@ import com.highlight.repository.ComicPanelImageRepository;
 import com.highlight.repository.ComicPanelLineRepository;
 import com.highlight.repository.ComicPanelRepository;
 import com.highlight.repository.ComicRepository;
+import com.highlight.service.support.ArchivedBookGuard;
 import com.highlight.service.support.ImageStorage;
 import com.highlight.voice.ai.SpeechSynthesisClient;
 import com.highlight.voice.ai.SpeechSynthesisException;
@@ -52,6 +53,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -104,6 +106,9 @@ class NarrationServiceImplTest {
 
 	@Mock
 	private AiVoiceCaster aiVoiceCaster;
+
+	@Mock
+	private ArchivedBookGuard archivedBookGuard;
 
 	private final Map<Long, ComicAudioClip> clips = new LinkedHashMap<>();
 
@@ -278,6 +283,18 @@ class NarrationServiceImplTest {
 	}
 
 	@Test
+	void prepare_archivedBook_shouldThrowException() {
+		// given
+		var service = service(queuedJobs::add, "key");
+		givenComic(ComicStatus.READY);
+		doThrow(new ConflictException("Book 1 is archived")).when(archivedBookGuard).requireNotArchived(BOOK_ID);
+
+		// when / then
+		assertThrows(ConflictException.class, () -> service.prepare(COMIC_ID));
+		assertTrue(queuedJobs.isEmpty());
+	}
+
+	@Test
 	void get_unknownComic_shouldThrowException() {
 		// given
 		var service = service(Runnable::run, "key");
@@ -410,7 +427,7 @@ class NarrationServiceImplTest {
 						List.of(new Voice(FOOTMAN_VOICE, "N1"))),
 				new VoiceProperties.Casting(casting, "claude-sonnet-5-5", "medium", 20, 10, 25), "Hi! My name is %s.");
 		return new NarrationServiceImpl(comicRepository, panelRepository, lineRepository, panelImageRepository,
-				clipRepository, voiceCaster, speechClient, storage, properties, executor, aiVoiceCaster,
+				clipRepository, voiceCaster, speechClient, storage, properties, archivedBookGuard, executor, aiVoiceCaster,
 				castingJobs::add);
 	}
 

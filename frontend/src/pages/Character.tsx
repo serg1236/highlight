@@ -44,7 +44,7 @@ function ObservationFlags({ o }: { o: Observation }) {
 /**
  * The character's voice: what it is and why it was chosen, a sample to hear, and asking the AI for another one.
  */
-function VoiceCard({ character, bookId }: { character: Character; bookId: number }) {
+function VoiceCard({ character, bookId, readOnly }: { character: Character; bookId: number; readOnly: boolean }) {
 	const choose = useChooseVoice(character.id, bookId);
 	const remove = useDeleteVoice(character.id, bookId);
 	const [wish, setWish] = useState('');
@@ -68,13 +68,13 @@ function VoiceCard({ character, bookId }: { character: Character; bookId: number
 					{voice.description && <p className="soft small">{voice.description}</p>}
 					{voice.reason && <p className="small"><Icon name="sparkle" /> {voice.reason}</p>}
 					{voice.prompt && <p className="hint">Chosen for “{voice.prompt}”</p>}
-					{!voice.reason && <p className="hint">From the default voices. Ask for another one to have it chosen from the book.</p>}
+					{!voice.reason && !readOnly && <p className="hint">From the default voices. Ask for another one to have it chosen from the book.</p>}
 				</>
 			) : (
-				<p className="soft small">No voice yet. One is chosen when a comic they speak in is voiced, or you can choose it now.</p>
+				<p className="soft small">{readOnly ? 'No voice was chosen.' : 'No voice yet. One is chosen when a comic they speak in is voiced, or you can choose it now.'}</p>
 			)}
 
-			<div className="field">
+			{!readOnly && <div className="field">
 				<label className="label" htmlFor="voice-wish">{voice ? 'Find another voice' : 'Choose a voice'}</label>
 				<input className="input" id="voice-wish" maxLength={500} placeholder="Older, raspy, Scottish accent" value={wish}
 					disabled={choose.isPending}
@@ -95,7 +95,7 @@ function VoiceCard({ character, bookId }: { character: Character; bookId: number
 				{choose.isPending && <Note icon="voice" title="Choosing a voice…">Searching the voice library. This takes up to a minute.</Note>}
 				{choose.isError && <ErrorLine>{errorMessage(choose.error)}</ErrorLine>}
 				{remove.isError && <ErrorLine>{errorMessage(remove.error)}</ErrorLine>}
-			</div>
+			</div>}
 
 			<ConfirmSheet
 				open={confirmRemove}
@@ -116,7 +116,7 @@ function slotLabel(slot: PortraitSlot, index: number): string {
 }
 
 export default function CharacterPage() {
-	const { book } = useBookContext();
+	const { book, readOnly } = useBookContext();
 	const characterId = Number(useParams().characterId);
 	const characters = useCharacters(book.id);
 	const scenes = useScenes(book.id);
@@ -212,7 +212,7 @@ export default function CharacterPage() {
 
 				{drawingNewer && <Note icon="brush" title={`Drawing version ${latest.version}…`}>{latest.userPrompt ? `“${latest.userPrompt}”` : 'This takes a few dozen seconds.'}</Note>}
 				{latest?.status === 'FAILED' && (!shown || latest.version > shown.version) && (
-					<Note kind="bad" title="No picture this time" action={<button className="btn btn--sm" onClick={() => slot && retry(slot)} disabled={request.isPending}>Try again</button>}>
+					<Note kind="bad" title="No picture this time" action={!readOnly && <button className="btn btn--sm" onClick={() => slot && retry(slot)} disabled={request.isPending}>Try again</button>}>
 						{latest.errorMessage ?? 'The drawing failed.'}
 					</Note>
 				)}
@@ -231,14 +231,14 @@ export default function CharacterPage() {
 							onChange={(e) => moveTo(Number(e.target.value))} />
 						<div className="storyline__ends"><span>Beginning</span><span>{Math.round(pct)}% in</span><span>End</span></div>
 					</div>
-					<div className="row" style={{ marginTop: 10 }}>
+					{!readOnly && <div className="row" style={{ marginTop: 10 }}>
 						<button className="btn btn--sm" onClick={drawHere} disabled={request.isPending || waitForInitial}>
 							<Icon name="brush" />{slots.length === 0 ? 'Draw portrait' : 'Show this point'}
 						</button>
 						{request.isError && <ErrorLine>{errorMessage(request.error, 'portrait')}</ErrorLine>}
-					</div>
+					</div>}
 					<p className="hint" style={{ margin: '8px 0 0' }}>
-						{waitForInitial
+						{readOnly ? 'Shows the portrait drawn for this point.' : waitForInitial
 							? "The main characters are being drawn first. You can ask for this portrait once they're done."
 							: 'Shows the look at this point. A new look is drawn from the base portrait, so the face stays the same.'}
 					</p>
@@ -259,7 +259,7 @@ export default function CharacterPage() {
 					</div>
 				)}
 
-				{shown && (
+				{shown && !readOnly && (
 					<div className="field">
 						<label className="label" htmlFor="edit">Change the look</label>
 						<input className="input" id="edit" maxLength={500} placeholder="Give them a straw hat" value={prompt}
@@ -272,7 +272,7 @@ export default function CharacterPage() {
 					</div>
 				)}
 
-				<VoiceCard character={character} bookId={book.id} />
+				<VoiceCard character={character} bookId={book.id} readOnly={readOnly} />
 			</div>
 
 			<div>

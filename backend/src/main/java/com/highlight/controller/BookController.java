@@ -48,6 +48,16 @@ public class BookController {
 		return ResponseEntity.noContent().build();
 	}
 
+	@PostMapping("/{bookId}/archive")
+	public BookDto archiveBook(@PathVariable Long bookId) {
+		return bookService.archive(bookId);
+	}
+
+	@DeleteMapping("/{bookId}/archive")
+	public BookDto restoreBook(@PathVariable Long bookId) {
+		return bookService.restore(bookId);
+	}
+
 	@GetMapping("/{bookId}/characters")
 	public List<CharacterDto> getCharacters(@PathVariable Long bookId) {
 		return characterQueryService.getCharacters(bookId);

@@ -5,6 +5,7 @@ import com.highlight.entity.*;
 import com.highlight.event.BookDeletedEvent;
 import com.highlight.event.BookUploadedEvent;
 import com.highlight.exception.BookParseException;
+import com.highlight.exception.ConflictException;
 import com.highlight.exception.ResourceNotFoundException;
 import com.highlight.exception.UnsupportedBookFormatException;
 import com.highlight.parser.BookParser;
@@ -20,15 +21,20 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.time.Instant;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Slf4j
 @Service
 public class BookServiceImpl implements BookService {
+
+	private static final Set<BookStatus> FINISHED_STATUSES = EnumSet.of(BookStatus.READY, BookStatus.FAILED);
 
 	private final Map<BookFormat, BookParser> parsers;
 
@@ -86,9 +92,7 @@ public class BookServiceImpl implements BookService {
 	@Override
 	@Transactional(readOnly = true)
 	public BookDto getBook(Long bookId) {
-		var book = bookRepository.findById(bookId)
-				.orElseThrow(() -> new ResourceNotFoundException("Book " + bookId + " not found"));
-		return toDto(book, chapterCount(bookId));
+		return toDto(requireBook(bookId), chapterCount(bookId));
 	}
 
 	@Override
@@ -100,6 +104,37 @@ public class BookServiceImpl implements BookService {
 		bookRepository.deleteById(bookId);
 		eventPublisher.publishEvent(new BookDeletedEvent(bookId));
 		log.info("Book deleted: bookId={}", bookId);
+	}
+
+	@Override
+	public BookDto archive(Long bookId) {
+		var book = requireBook(bookId);
+		if (book.getArchivedAt() == null) {
+			if (!FINISHED_STATUSES.contains(book.getStatus())) {
+				throw new ConflictException("Book " + bookId + " is " + book.getStatus()
+											+ "; archive it once it is READY or FAILED");
+			}
+			book.setArchivedAt(Instant.now());
+			bookRepository.updateArchivedAt(bookId, book.getArchivedAt());
+			log.info("Book archived: bookId={}", bookId);
+		}
+		return toDto(book, chapterCount(bookId));
+	}
+
+	@Override
+	public BookDto restore(Long bookId) {
+		var book = requireBook(bookId);
+		if (book.getArchivedAt() != null) {
+			book.setArchivedAt(null);
+			bookRepository.updateArchivedAt(bookId, null);
+			log.info("Book returned to the shelf: bookId={}", bookId);
+		}
+		return toDto(book, chapterCount(bookId));
+	}
+
+	private Book requireBook(Long bookId) {
+		return bookRepository.findById(bookId)
+				.orElseThrow(() -> new ResourceNotFoundException("Book " + bookId + " not found"));
 	}
 
 	private int chapterCount(Long bookId) {
@@ -159,6 +194,7 @@ public class BookServiceImpl implements BookService {
 				.costUsd(book.getCostUsd())
 				.imageCostUsd(book.getImageCostUsd())
 				.errorMessage(book.getErrorMessage())
+				.archivedAt(book.getArchivedAt())
 				.createdAt(book.getCreatedAt())
 				.updatedAt(book.getUpdatedAt())
 				.build();

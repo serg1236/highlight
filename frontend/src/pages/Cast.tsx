@@ -9,7 +9,7 @@ import { VoiceSample } from '../components/VoiceSample';
 import { errorMessage } from '../lib/status';
 
 export default function Cast() {
-	const { book } = useBookContext();
+	const { book, readOnly } = useBookContext();
 	const characters = useCharacters(book.id);
 	const scenes = useScenes(book.id);
 	const [q, setQ] = useState('');
@@ -69,7 +69,7 @@ export default function Cast() {
 										}}
 									/>
 								) : (
-									<BeamWait ratio="3/4" still={!drawingInitial}>{drawingInitial ? 'Drawing…' : 'Portrait on request'}</BeamWait>
+									<BeamWait ratio="3/4" still={!drawingInitial}>{drawingInitial ? 'Drawing…' : readOnly ? 'No portrait' : 'Portrait on request'}</BeamWait>
 								)}
 								<figcaption>
 									{c.canonicalName}

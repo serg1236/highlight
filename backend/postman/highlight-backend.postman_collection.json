@@ -147,6 +147,46 @@
           }
         },
         {
+          "name": "Archive book",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/books/{{bookId}}/archive",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "books",
+                "{{bookId}}",
+                "archive"
+              ]
+            },
+            "description": "Puts a READY or FAILED book into the archive, where it is read-only: every change to its comics, lettering, portraits, voices and narration answers 409. Returns the book with archivedAt set.\n\nErrors: 404 for an unknown id; 409 while the book is still being processed."
+          }
+        },
+        {
+          "name": "Return book to shelf",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/books/{{bookId}}/archive",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "books",
+                "{{bookId}}",
+                "archive"
+              ]
+            },
+            "description": "Takes the book out of the archive. Returns the book with archivedAt null.\n\nErrors: 404 for an unknown id."
+          }
+        },
+        {
           "name": "Delete book",
           "request": {
             "method": "DELETE",

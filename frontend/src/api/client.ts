@@ -50,5 +50,5 @@ export const api = {
 	post: <T>(path: string, json?: unknown) => request<T>('POST', path, { json }),
 	put: <T>(path: string, json: unknown) => request<T>('PUT', path, { json }),
 	upload: <T>(path: string, form: FormData) => request<T>('POST', path, { body: form }),
-	del: (path: string) => request<void>('DELETE', path),
+	del: <T = void>(path: string) => request<T>('DELETE', path),
 };

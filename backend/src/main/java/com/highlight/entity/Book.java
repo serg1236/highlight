@@ -61,6 +61,11 @@ public class Book {
 
 	private String errorMessage;
 
+	/**
+	 * When the book was put into the archive; null while it is on the shelf.
+	 */
+	private Instant archivedAt;
+
 	@CreationTimestamp
 	@Column(updatable = false)
 	private Instant createdAt;

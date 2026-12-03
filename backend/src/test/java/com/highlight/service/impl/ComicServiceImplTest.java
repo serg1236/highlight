@@ -186,6 +186,9 @@ class ComicServiceImplTest {
 	private ImageStorage imageStorage;
 
 	@Mock
+	private ArchivedBookGuard archivedBookGuard;
+
+	@Mock
 	private ApplicationEventPublisher eventPublisher;
 
 	private final Map<Long, Comic> comics = new LinkedHashMap<>();
@@ -1359,6 +1362,94 @@ class ComicServiceImplTest {
 		assertThrows(ResourceNotFoundException.class, () -> service.resetLettering(999L));
 	}
 
+	@Test
+	void create_archivedBook_shouldThrowException() {
+		// given
+		var service = service(queuedJobs::add);
+		givenArchivedBook();
+		var request = ComicRequest.builder().sceneId(SCENE_ID).build();
+
+		// when / then
+		assertThrows(ConflictException.class, () -> service.create(BOOK_ID, request));
+		assertTrue(queuedJobs.isEmpty());
+	}
+
+	@Test
+	void redraw_archivedBook_shouldThrowException() {
+		// given
+		var service = service(queuedJobs::add);
+		givenArchivedBook();
+		givenRedrawSource();
+
+		// when / then
+		assertThrows(ConflictException.class, () -> service.redraw(COMIC_ID, null));
+		assertTrue(queuedJobs.isEmpty());
+	}
+
+	@Test
+	void regeneratePanel_archivedBook_shouldThrowException() {
+		// given
+		var service = service(queuedJobs::add);
+		givenArchivedBook();
+		var panel = givenPanel(givenFinishedComic(ComicStatus.READY));
+
+		// when / then
+		assertThrows(ConflictException.class, () -> service.regeneratePanel(panel.getId(), null));
+		assertTrue(queuedJobs.isEmpty());
+	}
+
+	@Test
+	void delete_archivedBook_shouldThrowException() {
+		// given
+		var service = service(queuedJobs::add);
+		givenArchivedBook();
+		givenFinishedComic(ComicStatus.READY);
+
+		// when / then
+		assertThrows(ConflictException.class, () -> service.delete(COMIC_ID));
+		verify(comicRepository, never()).delete(any());
+	}
+
+	@Test
+	void saveBubbles_archivedBook_shouldThrowException() {
+		// given
+		var service = service(queuedJobs::add);
+		givenArchivedBook();
+		var image = givenLetterableImage(true);
+		var bubbles = List.of(bubble(0, "a", null), bubble(1, "b", null));
+
+		// when / then
+		assertThrows(ConflictException.class, () -> service.saveBubbles(image.getId(), bubbles));
+		verify(panelImageRepository, never()).save(any());
+	}
+
+	@Test
+	void saveCaptions_archivedBook_shouldThrowException() {
+		// given
+		var service = service(queuedJobs::add);
+		givenArchivedBook();
+		var image = givenLetterableImage(false);
+		var captions = List.of(CaptionDto.builder().lineIndex(0).text("a").build(),
+				CaptionDto.builder().lineIndex(1).text("b").build());
+
+		// when / then
+		assertThrows(ConflictException.class, () -> service.saveCaptions(image.getId(), captions));
+		verify(panelImageRepository, never()).save(any());
+	}
+
+	@Test
+	void resetLettering_archivedBook_shouldThrowException() {
+		// given
+		var service = service(queuedJobs::add);
+		givenArchivedBook();
+		var image = givenLetterableImage(true);
+		image.setLettering(List.of(new LetteringItem(0, "a", 0.1, 0.1, 0.4, null, 0.2, 0.6, 1.0)));
+
+		// when / then
+		assertThrows(ConflictException.class, () -> service.resetLettering(image.getId()));
+		verify(panelImageRepository, never()).save(any());
+	}
+
 	/**
 	 * A finished comic with one panel of two dialog lines (0 and 1) and its READY image 510, with or without a
 	 * bubble area.
@@ -1382,6 +1473,10 @@ class ComicServiceImplTest {
 	private static BubbleDto bubble(int lineIndex, String text, Double height) {
 		return BubbleDto.builder().lineIndex(lineIndex).text(text).x(0.1).y(0.05).width(0.4).height(height).tailX(0.3)
 				.tailY(0.6).seed(1.5).build();
+	}
+
+	private void givenArchivedBook() {
+		doThrow(new ConflictException("Book 1 is archived")).when(archivedBookGuard).requireNotArchived(BOOK_ID);
 	}
 
 	private ComicServiceImpl service(Executor executor) {
@@ -1411,7 +1506,7 @@ class ComicServiceImplTest {
 				imageClient, portraitService,
 				imageStorage, new QuoteLocator(), new FrameDetector(), new QuietRegionFinder(),
 				scriptReviewLoop, reviewLoop,
-				new CostCalculator(anthropic), comic, eventPublisher,
+				new CostCalculator(anthropic), archivedBookGuard, comic, eventPublisher,
 				executor, executor);
 	}
 

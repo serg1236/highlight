@@ -42,6 +42,7 @@ npm run preview    # serve dist/ locally
 | Route                                  | Screen                                                                                       |
 |----------------------------------------|----------------------------------------------------------------------------------------------|
 | `/`                                    | Shelf: books with their reading progress (polls while a book is being read).                 |
+| `/archive`                             | Archive: the same harbour with the archived books, opened by the buoy. Its books are read-only: no comics, redraws, lettering, portrait or voice changes until they return to the shelf. |
 | `/upload`                              | Upload an EPUB, FB2 or UTF-8 TXT (up to 50 MB).                                              |
 | `/books/:id`                           | Overview: progress while reading, then the "what moment should we draw?" composer (with the panel count), cast, world and latest comics. Submitting starts the comic and opens it. |
 | `/books/:id/cast`, `/cast/:characterId`| Cast and a character: portraits by point in the story, versions, edits, cited observations.  |

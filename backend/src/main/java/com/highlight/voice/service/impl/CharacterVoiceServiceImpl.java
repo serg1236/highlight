@@ -4,6 +4,7 @@ import com.highlight.entity.BookCharacter;
 import com.highlight.exception.ConflictException;
 import com.highlight.exception.ResourceNotFoundException;
 import com.highlight.repository.BookCharacterRepository;
+import com.highlight.service.support.ArchivedBookGuard;
 import com.highlight.service.support.ImageStorage;
 import com.highlight.voice.ai.SpeechSynthesisClient;
 import com.highlight.voice.ai.VoiceCastingException;
@@ -44,12 +45,15 @@ public class CharacterVoiceServiceImpl implements CharacterVoiceService {
 
 	private final VoiceProperties properties;
 
+	private final ArchivedBookGuard archivedBookGuard;
+
 	@Override
 	public CharacterVoiceDto choose(Long characterId, String prompt) {
 		if (!properties.castingEnabled()) {
 			throw new ConflictException(CASTING_OFF);
 		}
 		var character = requireCharacter(characterId);
+		archivedBookGuard.requireNotArchived(character.getBookId());
 		var cast = aiVoiceCaster.cast(character.getBookId(),
 				List.of(new CastingRequest(characterId, prompt, List.of(), true)));
 		if (!cast.containsKey(characterId)) {
@@ -63,6 +67,7 @@ public class CharacterVoiceServiceImpl implements CharacterVoiceService {
 	@Transactional
 	public void delete(Long characterId) {
 		var character = requireCharacter(characterId);
+		archivedBookGuard.requireNotArchived(character.getBookId());
 		var oldVoice = character.getVoiceId();
 		if (character.getVoiceSampleFile() != null) {
 			storage.delete(character.getBookId(), character.getVoiceSampleFile());

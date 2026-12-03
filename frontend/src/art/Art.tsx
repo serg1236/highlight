@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { bottle, climb, gulls, iconSprite, lighthouse, mark, waves, type LighthouseState } from './svgArt';
+import { bottle, buoy, climb, gulls, iconSprite, lighthouse, mark, waves, type LighthouseState } from './svgArt';
 
 /* The art markup is static and built in this module, never from user or API data. */
 const Svg = ({ html, className, style }: { html: string; className?: string; style?: React.CSSProperties }) => (
@@ -29,5 +29,6 @@ export const Climb = ({ step, failed = false, className = 'climb__art' }: { step
 
 export const Mark = ({ size = 36 }: { size?: number }) => <Svg html={mark(size)} style={{ display: 'contents' }} />;
 export const Bottle = ({ className }: { className?: string }) => <Svg html={bottle()} className={className} />;
+export const Buoy = ({ className }: { className?: string }) => <Svg html={buoy()} className={className} />;
 export const Gulls = ({ className }: { className?: string }) => <Svg html={gulls()} className={className} />;
 export const Waves = ({ className }: { className?: string }) => <Svg html={waves()} className={className} />;

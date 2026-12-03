@@ -14,6 +14,8 @@ const NARRATION_POLL_MS = 1500;
 export const FINAL = new Set(['READY', 'FAILED']);
 /** Characters, scenes, comics and portraits exist from GENERATING_CHARACTERS on. */
 export const isBookUsable = (b?: Book) => b?.status === 'GENERATING_CHARACTERS' || b?.status === 'READY';
+/** Only a finished book can be archived. */
+export const canArchive = (b: Book) => FINAL.has(b.status);
 
 export const isComicWorking = (c?: Comic) =>
 	!!c && (!FINAL.has(c.status)
@@ -54,6 +56,19 @@ export const useDeleteBook = () => {
 	return useMutation({
 		mutationFn: (bookId: number) => api.del(`/api/books/${bookId}`),
 		onSuccess: () => qc.invalidateQueries({ queryKey: ['books'] }),
+	});
+};
+
+/** Puts a finished book into the archive, where it is read-only, or returns it to the shelf. */
+export const useArchiveBook = () => {
+	const qc = useQueryClient();
+	return useMutation({
+		mutationFn: ({ bookId, archived }: { bookId: number; archived: boolean }) =>
+			archived ? api.post<Book>(`/api/books/${bookId}/archive`) : api.del<Book>(`/api/books/${bookId}/archive`),
+		onSuccess: (book) => {
+			qc.setQueryData(['book', book.id], book);
+			return qc.invalidateQueries({ queryKey: ['books'] });
+		},
 	});
 };
 

@@ -35,6 +35,8 @@ export interface Book {
   costUsd: number;
   imageCostUsd: number;
   errorMessage: string | null;
+  /** When the book was archived, which makes it read-only; null while it is on the shelf. */
+  archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }

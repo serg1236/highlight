@@ -4,6 +4,7 @@ import com.highlight.entity.BookCharacter;
 import com.highlight.exception.ConflictException;
 import com.highlight.exception.ResourceNotFoundException;
 import com.highlight.repository.BookCharacterRepository;
+import com.highlight.service.support.ArchivedBookGuard;
 import com.highlight.service.support.ImageStorage;
 import com.highlight.voice.ai.SpeechSynthesisClient;
 import com.highlight.voice.ai.SynthesizedSpeech;
@@ -32,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -59,6 +61,9 @@ class CharacterVoiceServiceImplTest {
 
 	@Mock
 	private ImageStorage storage;
+
+	@Mock
+	private ArchivedBookGuard archivedBookGuard;
 
 	@Test
 	void choose_voiceChosen_returnsIt() {
@@ -111,6 +116,32 @@ class CharacterVoiceServiceImplTest {
 
 		// when / then
 		assertThrows(ConflictException.class, () -> service.choose(5L, null));
+	}
+
+	@Test
+	void choose_archivedBook_shouldThrowException() {
+		// given
+		var service = service("key", true);
+		when(characterRepository.findById(5L)).thenReturn(Optional.of(character(null)));
+		givenArchivedBook();
+
+		// when / then
+		assertThrows(ConflictException.class, () -> service.choose(5L, null));
+		verifyNoInteractions(aiVoiceCaster);
+	}
+
+	@Test
+	void delete_archivedBook_keepsVoice() {
+		// given
+		var service = service("key", true);
+		var character = withSample();
+		when(characterRepository.findById(5L)).thenReturn(Optional.of(character));
+		givenArchivedBook();
+
+		// when / then
+		assertThrows(ConflictException.class, () -> service.delete(5L));
+		assertEquals("acc-1", character.getVoiceId());
+		verifyNoInteractions(storage);
 	}
 
 	@Test
@@ -229,6 +260,10 @@ class CharacterVoiceServiceImplTest {
 		assertThrows(ConflictException.class, () -> service.sample(5L));
 	}
 
+	private void givenArchivedBook() {
+		doThrow(new ConflictException("Book 1 is archived")).when(archivedBookGuard).requireNotArchived(BOOK_ID);
+	}
+
 	private void givenSpeech(String text) {
 		when(speechClient.synthesize("acc-1", text, null)).thenReturn(new SynthesizedSpeech(AUDIO, "audio/mpeg", 900,
 				text.length()));
@@ -246,7 +281,8 @@ class CharacterVoiceServiceImplTest {
 				new VoiceProperties.Voices(List.of(new Voice("m1", "M1")), List.of(new Voice("f1", "F1")),
 						List.of(new Voice("n1", "N1"))),
 				new VoiceProperties.Casting(casting, "claude-sonnet-5-5", "medium", 20, 10, 25), "Hi! My name is %s.");
-		return new CharacterVoiceServiceImpl(characterRepository, aiVoiceCaster, speechClient, storage, properties);
+		return new CharacterVoiceServiceImpl(characterRepository, aiVoiceCaster, speechClient, storage, properties,
+				archivedBookGuard);
 	}
 
 	private static BookCharacter withSample() {

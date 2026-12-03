@@ -31,7 +31,7 @@ export function SceneCast({ scene, portraits }: { scene: Scene; portraits: Map<n
 }
 
 export default function Scenes() {
-	const { book } = useBookContext();
+	const { book, readOnly } = useBookContext();
 	const [dialogOnly, setDialogOnly] = useState(false);
 	const [q, setQ] = useState('');
 	const scenes = useScenes(book.id, dialogOnly);
@@ -95,9 +95,9 @@ export default function Scenes() {
 							{comicId ? (
 								<div className="scene__actions">
 									<Link className="btn btn--sm" to={`../comics/${comicId}`}>Open comic</Link>
-									{located && <button className="btn btn--ghost btn--sm" onClick={() => setAnotherOf(s.id)}><Icon name="plus" />Create another</button>}
+									{located && !readOnly && <button className="btn btn--ghost btn--sm" onClick={() => setAnotherOf(s.id)}><Icon name="plus" />Create another</button>}
 								</div>
-							) : located ? (
+							) : readOnly ? null : located ? (
 								<button className="btn btn--sm" onClick={() => makeComic(s.id)} disabled={create.isPending}>
 									{create.isPending && create.variables?.sceneId === s.id ? 'Starting…' : 'Make comic'}
 								</button>

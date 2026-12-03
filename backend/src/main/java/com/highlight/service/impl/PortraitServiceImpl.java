@@ -66,6 +66,8 @@ public class PortraitServiceImpl implements PortraitService {
 
 	private final CostCalculator costCalculator;
 
+	private final ArchivedBookGuard archivedBookGuard;
+
 	private final ImageProperties imageProperties;
 
 	private final PortraitProperties portraitProperties;
@@ -83,6 +85,7 @@ public class PortraitServiceImpl implements PortraitService {
 							   BookSettingRepository settingRepository, PortraitSubjectLoader subjectLoader,
 							   PortraitDescriptionClient descriptionClient, ImageGenerationClient imageClient,
 							   ImageStorage imageStorage, CostCalculator costCalculator,
+							   ArchivedBookGuard archivedBookGuard,
 							   ImageProperties imageProperties, PortraitProperties portraitProperties,
 							   @Qualifier(AppConfig.PORTRAIT_EXECUTOR) Executor portraitExecutor) {
 		this.portraitRepository = portraitRepository;
@@ -95,6 +98,7 @@ public class PortraitServiceImpl implements PortraitService {
 		this.imageClient = imageClient;
 		this.imageStorage = imageStorage;
 		this.costCalculator = costCalculator;
+		this.archivedBookGuard = archivedBookGuard;
 		this.imageProperties = imageProperties;
 		this.portraitProperties = portraitProperties;
 		this.portraitExecutor = portraitExecutor;
@@ -134,6 +138,7 @@ public class PortraitServiceImpl implements PortraitService {
 	@Override
 	public PortraitRequestResult requestPortrait(Long characterId, Integer offset) {
 		var subject = subjectLoader.load(characterId);
+		archivedBookGuard.requireNotArchived(subject.bookId());
 		requireAccepting(subject.bookId());
 		var slot = offset == null ? BASE_OFFSET : slotOf(subject, offset);
 		var ready = latestReady(characterId, slot);
@@ -163,6 +168,7 @@ public class PortraitServiceImpl implements PortraitService {
 	public PortraitDto edit(Long portraitId, String prompt) {
 		var source = portraitRepository.findById(portraitId)
 				.orElseThrow(() -> new ResourceNotFoundException("Portrait " + portraitId + " not found"));
+		archivedBookGuard.requireNotArchived(source.getBookId());
 		requireAccepting(source.getBookId());
 		if (source.getStatus() != PortraitStatus.READY) {
 			throw new ConflictException("Portrait " + portraitId + " is " + source.getStatus()

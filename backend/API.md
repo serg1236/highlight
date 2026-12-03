@@ -173,6 +173,7 @@ Characters, scenes, locations and the setting are written only at the end of ext
 | `costUsd`          | number           | Text-model cost in USD.                                                            |
 | `imageCostUsd`     | number           | Image-model cost in USD (portraits and comics).                                    |
 | `errorMessage`     | string \| null   | Failure reason when `FAILED`; a warning when `READY`.                              |
+| `archivedAt`       | string \| null   | When the book was archived; `null` while it is on the shelf. See 5.11.             |
 | `createdAt`        | string           |                                                                                    |
 | `updatedAt`        | string           |                                                                                    |
 
@@ -194,6 +195,7 @@ Characters, scenes, locations and the setting are written only at the end of ext
   "costUsd": 0.164394,
   "imageCostUsd": 0,
   "errorMessage": null,
+  "archivedAt": null,
   "createdAt": "2026-11-29T13:46:02.512834Z",
   "updatedAt": "2026-11-29T13:49:40.100212Z"
 }
@@ -357,6 +359,20 @@ it yet, or failed).
 
 **`SettingClue`**: `id`, `category` (`SettingClueCategory`), `description`, `quote`, `startOffset`, `endOffset`,
 `chapterId` (same semantics as `Observation`).
+
+### 5.11 `POST` / `DELETE /api/books/{bookId}/archive` — archive
+
+`POST` puts a finished book into the archive: `archivedAt` is set and the book becomes read-only. `DELETE` returns it to
+the shelf. Both are idempotent; archiving an archived book keeps its first `archivedAt`. `GET /api/books` lists archived
+books too.
+
+While a book is archived, these answer `409` `"Book {id} is archived; return it to the shelf to change it"`: creating,
+redrawing and deleting comics, regenerating panels, saving and resetting lettering, requesting and editing portraits,
+choosing and removing voices, and giving a comic its voice. Everything can still be read and played, and the book can be
+deleted. Work already running when the book was archived finishes.
+
+`200` → `Book` · `404` `"Book {id} not found"` · `409` (`POST` only) `"Book {id} is {status}; archive it once it is READY
+or FAILED"`.
 
 ---
 
@@ -932,6 +948,8 @@ cached for a year (the URL changes with the voice).
 | `GET`    | `/api/books`                                 | 200     | `Book[]`          |
 | `GET`    | `/api/books/{bookId}`                        | 200     | `Book`            |
 | `DELETE` | `/api/books/{bookId}`                        | 204     | —                 |
+| `POST`   | `/api/books/{bookId}/archive`                | 200     | `Book`            |
+| `DELETE` | `/api/books/{bookId}/archive`                | 200     | `Book`            |
 | `GET`    | `/api/books/{bookId}/characters`             | 200     | `Character[]`     |
 | `GET`    | `/api/books/{bookId}/scenes?dialogOnly=`     | 200     | `Scene[]`         |
 | `GET`    | `/api/books/{bookId}/locations`              | 200     | `Location[]`      |
@@ -1000,6 +1018,7 @@ export interface Book {
   costUsd: number;
   imageCostUsd: number;
   errorMessage: string | null;
+  archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }

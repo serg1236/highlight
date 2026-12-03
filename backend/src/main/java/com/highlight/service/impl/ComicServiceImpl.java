@@ -120,6 +120,8 @@ public class ComicServiceImpl implements ComicService {
 
 	private final CostCalculator costCalculator;
 
+	private final ArchivedBookGuard archivedBookGuard;
+
 	private final ComicProperties comicProperties;
 
 	private final ApplicationEventPublisher eventPublisher;
@@ -140,7 +142,8 @@ public class ComicServiceImpl implements ComicService {
 							PortraitService portraitService, ImageStorage imageStorage, QuoteLocator quoteLocator,
 							FrameDetector frameDetector, QuietRegionFinder quietRegionFinder,
 							ScriptReviewLoop scriptReviewLoop, PanelReviewLoop reviewLoop,
-							CostCalculator costCalculator, ComicProperties comicProperties,
+							CostCalculator costCalculator, ArchivedBookGuard archivedBookGuard,
+							ComicProperties comicProperties,
 							ApplicationEventPublisher eventPublisher,
 							@Qualifier(AppConfig.COMIC_EXECUTOR) Executor comicExecutor,
 							@Qualifier(AppConfig.PORTRAIT_EXECUTOR) Executor imageExecutor) {
@@ -170,6 +173,7 @@ public class ComicServiceImpl implements ComicService {
 		this.scriptReviewLoop = scriptReviewLoop;
 		this.reviewLoop = reviewLoop;
 		this.costCalculator = costCalculator;
+		this.archivedBookGuard = archivedBookGuard;
 		this.comicProperties = comicProperties;
 		this.eventPublisher = eventPublisher;
 		this.comicExecutor = comicExecutor;
@@ -241,6 +245,7 @@ public class ComicServiceImpl implements ComicService {
 	@Transactional
 	public void delete(Long comicId) {
 		var comic = requireComic(comicId);
+		archivedBookGuard.requireNotArchived(comic.getBookId());
 		comicRepository.delete(comic);
 		eventPublisher.publishEvent(new ComicDeletedEvent(comic.getBookId(), comicId));
 		log.info("Comic deleted: comicId={}, bookId={}", comicId, comic.getBookId());
@@ -301,6 +306,7 @@ public class ComicServiceImpl implements ComicService {
 	@Transactional
 	public void resetLettering(Long imageId) {
 		var image = requireImage(imageId);
+		archivedBookGuard.requireNotArchived(image.getBookId());
 		if (image.getLettering() == null) {
 			return;
 		}
@@ -1422,6 +1428,7 @@ public class ComicServiceImpl implements ComicService {
 	}
 
 	private void requireAccepting(Long bookId) {
+		archivedBookGuard.requireNotArchived(bookId);
 		var book = bookRepository.findById(bookId)
 				.orElseThrow(() -> new ResourceNotFoundException("Book " + bookId + " not found"));
 		if (!ACCEPTING_STATUSES.contains(book.getStatus())) {
@@ -1437,6 +1444,7 @@ public class ComicServiceImpl implements ComicService {
 
 	private ComicPanelImage requireLetterable(Long imageId) {
 		var image = requireImage(imageId);
+		archivedBookGuard.requireNotArchived(image.getBookId());
 		if (image.getStatus() != ImageStatus.READY) {
 			throw new ConflictException("Panel image " + imageId + " is " + image.getStatus()
 										+ "; letter it once it is READY");

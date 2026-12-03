@@ -5,6 +5,7 @@ import { createBrowserRouter, RouterProvider, ScrollRestoration, Outlet } from '
 import { ApiError } from './api/client';
 import { IconSprite } from './art/Art';
 import BookLayout from './components/BookLayout';
+import Archive from './pages/Archive';
 import Shelf from './pages/Shelf';
 import Upload from './pages/Upload';
 import BookOverview from './pages/BookOverview';
@@ -43,6 +44,7 @@ const router = createBrowserRouter([
 		element: <Root />,
 		children: [
 			{ path: '/', element: <Shelf /> },
+			{ path: '/archive', element: <Archive /> },
 			{ path: '/upload', element: <Upload /> },
 			{
 				path: '/books/:bookId',
